@@ -95,10 +95,22 @@ type RouteSpec struct {
 	Path string
 	// PathParams 是路径占位符名称，顺序与 Handler 签名中的 Path 参数一致。
 	PathParams []string
+	// Streaming 表示该路由的响应是流式（SSE）。
+	//
+	// 流式路由的 405 与 Allow 规则与非流式不同：事件流没有可以结束的响应体，HEAD 不能被
+	// 当作"GET 去掉响应体"执行，因此 Allow 不追加 HEAD，非 GET 方法一律 405。
+	Streaming bool
 	// Availability 是该路由的依赖可用性。
 	Availability Availability
 	// Handler 是调用类型化 Handler 并构造成功响应的闭包。
 	Handler Handler
+}
+
+// ID 返回路由的稳定标识：Method + 空格 + Path 模板。
+//
+// 它只用于日志与诊断：流式响应的推送循环与业务无关，日志里不放任务标识一类的业务字段。
+func (s RouteSpec) ID() string {
+	return s.Method + " " + s.Path
 }
 
 // methodOrder 是方法在 Allow 头与 405 文案中的固定顺序。
@@ -128,7 +140,11 @@ type routeGroup struct {
 	path         string
 	pathParams   []string
 	availability Availability
-	entries      []RouteSpec
+	// streaming 表示该路径的方法处理器返回流式响应。
+	//
+	// 同组必须一致：同一路径既有流式又有非流式方法时，Allow 与 405 规则无法统一表达。
+	streaming bool
+	entries   []RouteSpec
 }
 
 // groupRoutes 按路径分组并校验同组信息一致。
@@ -146,6 +162,7 @@ func groupRoutes(routes []RouteSpec) []routeGroup {
 				path:         route.Path,
 				pathParams:   route.PathParams,
 				availability: route.Availability,
+				streaming:    route.Streaming,
 				entries:      []RouteSpec{route},
 			})
 			continue
@@ -153,6 +170,9 @@ func groupRoutes(routes []RouteSpec) []routeGroup {
 		group := &groups[position]
 		if !sameStrings(group.pathParams, route.PathParams) {
 			panic(fmt.Sprintf("路由 %s 的路径参数声明不一致", route.Path))
+		}
+		if group.streaming != route.Streaming {
+			panic(fmt.Sprintf("路由 %s 的流式响应声明不一致", route.Path))
 		}
 		if group.availability != route.Availability {
 			panic(fmt.Sprintf("路由 %s 的依赖可用性声明不一致", route.Path))
@@ -196,12 +216,22 @@ func methodRank(method string) int {
 // registerGroup 注册一组路由的方法处理器与 405 兜底处理器。
 func registerGroup(mux *http.ServeMux, group routeGroup, opts Options) {
 	logger := opts.logger()
-	allow := allowHeader(group.entries)
-	message := methodNotAllowedMessage(group.entries)
+	allow := allowHeader(group)
+	message := methodNotAllowedMessage(group)
 	for _, entry := range group.entries {
 		route := entry
 		mux.HandleFunc(route.Method+" "+group.path, func(w http.ResponseWriter, r *http.Request) {
-			serveRoute(w, r, group, route, opts)
+			input, ok := precheck(w, r, group, logger)
+			if !ok {
+				return
+			}
+			// 方法判定排在依赖可用性与路径解析之后（D6）。标准库的 GET 模式同时匹配 HEAD，
+			// 而流式响应没有可以结束的响应体：HEAD 不能被当作"GET 去掉响应体"执行，直接拒绝。
+			if route.Streaming && r.Method != route.Method {
+				writeMethodNotAllowed(w, r, logger, allow, message)
+				return
+			}
+			serveRoute(w, r, group, route, input, opts)
 		})
 	}
 	// 兜底处理器同样先跑前置检查：依赖缺失与路径取值非法在方法判定之前生效。
@@ -209,12 +239,23 @@ func registerGroup(mux *http.ServeMux, group routeGroup, opts Options) {
 		if _, ok := precheck(w, r, group, logger); !ok {
 			return
 		}
-		w.Header().Set("Allow", allow)
-		WriteError(w, r, logger, Mapping{
-			Status:  http.StatusMethodNotAllowed,
-			Code:    CodeMethodNotAllowed,
-			Message: message,
-		})
+		writeMethodNotAllowed(w, r, logger, allow, message)
+	})
+}
+
+// writeMethodNotAllowed 写出统一的 405 响应。
+func writeMethodNotAllowed(
+	w http.ResponseWriter,
+	r *http.Request,
+	logger *slog.Logger,
+	allow string,
+	message string,
+) {
+	w.Header().Set("Allow", allow)
+	WriteError(w, r, logger, Mapping{
+		Status:  http.StatusMethodNotAllowed,
+		Code:    CodeMethodNotAllowed,
+		Message: message,
 	})
 }
 
@@ -251,17 +292,17 @@ func precheck(
 }
 
 // serveRoute 执行一条已注册路由。
+//
+// 前置检查（依赖可用性 → 路径解析 → 方法判定）由 registerGroup 在调用之前完成：方法处理器
+// 与 405 兜底处理器共用同一段顺序，输入在这里已经是校验过的结果。
 func serveRoute(
 	w http.ResponseWriter,
 	r *http.Request,
 	group routeGroup,
 	route RouteSpec,
+	input *Input,
 	opts Options,
 ) {
-	input, ok := precheck(w, r, group, opts.logger())
-	if !ok {
-		return
-	}
 	response, err := route.Handler(r.Context(), input)
 	if err != nil {
 		writeFailure(w, r, opts, err)
@@ -269,6 +310,11 @@ func serveRoute(
 	}
 	if response == nil {
 		writeFailure(w, r, opts, fmt.Errorf("路由 %s %s 没有返回响应", route.Method, group.path))
+		return
+	}
+	// 流式响应自带状态码与响应头，并且不会一次性结束：连接交给适配层继续推送。
+	if stream, ok := response.(streamResponse); ok {
+		stream.pushStream(w, r, opts, route.ID())
 		return
 	}
 	status := response.StatusCode()
@@ -296,13 +342,14 @@ func writeFailure(w http.ResponseWriter, r *http.Request, opts Options, err erro
 // allowHeader 返回 405 响应的 Allow 头取值。
 //
 // 取值与该路径已注册的方法集合一致：存在 GET 时追加 HEAD（标准库的 GET 模式同时匹配
-// HEAD，因此不单独注册 HEAD）。
-func allowHeader(entries []RouteSpec) string {
-	methods := registeredMethods(entries)
+// HEAD，因此不单独注册 HEAD）。流式路径例外：事件流没有可以结束的响应体，HEAD 不会被
+// 当作"GET 去掉响应体"执行，因此 Allow 只列出真实注册的方法。
+func allowHeader(group routeGroup) string {
+	methods := registeredMethods(group.entries)
 	parts := make([]string, 0, len(methods)+1)
 	for _, method := range methods {
 		parts = append(parts, method)
-		if method == http.MethodGet {
+		if method == http.MethodGet && !group.streaming {
 			parts = append(parts, http.MethodHead)
 		}
 	}
@@ -312,8 +359,8 @@ func allowHeader(entries []RouteSpec) string {
 // methodNotAllowedMessage 返回 405 的错误说明。
 //
 // 文案由已注册方法集合统一推导（不展开 HEAD）：各接口不再逐条维护措辞。
-func methodNotAllowedMessage(entries []RouteSpec) string {
-	return "该接口只支持 " + joinMethods(registeredMethods(entries)) + " 请求"
+func methodNotAllowedMessage(group routeGroup) string {
+	return "该接口只支持 " + joinMethods(registeredMethods(group.entries)) + " 请求"
 }
 
 // registeredMethods 返回按固定顺序排列的已注册方法。

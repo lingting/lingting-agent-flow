@@ -159,12 +159,28 @@ func (b *builder) buildResponse(method handlerMethod, results *types.Tuple) (api
 	if name == "NoContent" {
 		return apikit.RouteResponse{Status: apikit.StatusNoContent}, nil
 	}
+	// 流式响应：状态固定 200（建立连接时写出一次），载荷类型即单帧 data 的 JSON 形状。
 	if name == "EventStream" {
-		return apikit.RouteResponse{}, []diagnostic{b.problem(
-			method,
-			"Handler 返回值",
-			"EventStream 的类型化适配层属 p4：本小节不生成流式路由",
-		)}
+		if len(args) != 1 {
+			return apikit.RouteResponse{}, []diagnostic{b.problem(
+				method,
+				"Handler 返回值",
+				fmt.Sprintf("响应标记类型 %s 必须带一个类型参数", name),
+			)}
+		}
+		frame, err := b.typeRef(args[0])
+		if err != nil {
+			return apikit.RouteResponse{}, []diagnostic{b.problem(
+				method,
+				"不可映射的响应类型",
+				err.Error(),
+			)}
+		}
+		return apikit.RouteResponse{
+			Status:    apikit.StatusOK,
+			Streaming: true,
+			Payload:   frame,
+		}, nil
 	}
 	status, ok := markerResponseStatuses[name]
 	if !ok {

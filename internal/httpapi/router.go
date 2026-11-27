@@ -90,10 +90,11 @@ type Deps struct {
 	// 为空时两个历史接口返回服务不可用，而不是伪造空列表：空历史与"查询服务
 	// 未装配"是两件完全不同的事实。
 	History *app.HistoryQueryService
-	// Shutdown 在 HTTP 服务开始关闭时被关闭，供实时事件流结束推送循环。
+	// Shutdown 已由 apikit.Options.Shutdown 承担：流式响应的关闭信号由路由运行时读取，
+	// 处理器不再持有它。
 	//
-	// 为空表示没有关闭信号（例如测试直接构造处理器）：此时推送循环只依赖请求上下
-	// 文取消。事件流是长连接，若不主动结束，服务关闭会一直等到连接级超时。
+	// 该字段暂时保留（不再有运行时读取方）：现有用例直接构造 Deps 并传入它，删除会让测试
+	// 包无法编译。用例改动需要单独授权，删除动作随之完成。
 	Shutdown <-chan struct{}
 	// TaskRetry 是任务显式重试服务，为空时重试接口返回服务不可用。
 	//
@@ -178,8 +179,7 @@ func NewHandler(deps Deps) http.Handler {
 			service: deps.TaskContainers,
 			logger:  logger,
 		},
-		history:     newHistoryHandler(deps.History, logger),
-		eventStream: newEventStreamHandler(deps.History, logger, deps.Shutdown),
+		history: newHistoryHandler(deps.History, logger),
 		planning: newPlanningHandler(
 			deps.PlanningSessions,
 			deps.PlanningRuntime,
@@ -240,8 +240,6 @@ type router struct {
 	taskContainers *containerHandler
 	// history 处理事件时间线与修复周期历史的只读查询。
 	history *historyHandler
-	// eventStream 提供任务事件的只读实时流，为空时该接口返回服务不可用。
-	eventStream *eventStreamHandler
 	// planning 处理规划会话诊断与规划运行时核验/准备/释放，缺失依赖时接口返回 503。
 	//
 	// 它只做协议转换：会话读取、现场核验与运行时动作全部由生产 app 服务执行。

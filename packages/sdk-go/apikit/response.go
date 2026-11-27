@@ -99,9 +99,3 @@ func (NoContent) StatusCode() int {
 func (NoContent) Payload() any {
 	return nil
 }
-
-// EventStream 是 SSE 成功响应的类型契约：T 是单帧 data 的 JSON 载荷类型。
-//
-// 它**不实现** Response：类型化 SSE 适配层（Flusher、轮询、心跳、游标、关闭信号）属 p4，
-// 在此之前生成器遇到 EventStream 返回值会显式失败，避免产出"看起来可用"却无法推送的路由。
-type EventStream[T any] struct{}

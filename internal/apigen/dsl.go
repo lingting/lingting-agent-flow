@@ -28,7 +28,9 @@ var supportedMethods = map[string]struct{}{
 }
 
 // pathPattern 校验路径模板：必须以 /api/v1 开头，只允许字面量段与 {name} 占位符段。
-var pathPattern = regexp.MustCompile(`^/api/v1(/[^/{}]+|\{[A-Za-z_][A-Za-z0-9_]*\})+$`)
+//
+// 两种段都带前导 /：占位符段是"/{name}"，占位符不与前一段粘连。
+var pathPattern = regexp.MustCompile(`^/api/v1(/[^/{}]+|/\{[A-Za-z_][A-Za-z0-9_]*\})+$`)
 
 // placeholderPattern 提取路径模板中的占位符名。
 var placeholderPattern = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)

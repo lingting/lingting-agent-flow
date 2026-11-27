@@ -11,6 +11,8 @@ import (
 type Handlers struct {
 	// Role 处理角色只读接口。
 	Role *RoleHandler
+	// EventStream 处理任务事件的只读实时流。
+	EventStream *EventStreamHandler
 }
 
 // NewHandlers 构造类型化 Handler 集合。
@@ -22,5 +24,8 @@ func NewHandlers(deps Deps) Handlers {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return Handlers{Role: newRoleHandler(deps.Roles, logger)}
+	return Handlers{
+		Role:        newRoleHandler(deps.Roles, logger),
+		EventStream: &EventStreamHandler{history: deps.History},
+	}
 }

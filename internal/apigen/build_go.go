@@ -152,6 +152,9 @@ func (g *codeGenerator) writeRoute(buffer *bytes.Buffer, route apikit.Route) err
 	if names := pathParamNames(route.Params); len(names) > 0 {
 		fmt.Fprintf(buffer, "\t\t\tPathParams: []string{%s},\n", quoteList(names))
 	}
+	if route.RouteResponse.Streaming {
+		buffer.WriteString("\t\t\tStreaming: true,\n")
+	}
 	fmt.Fprintf(buffer, "\t\t\tAvailability: handlers.%s.Availability(),\n", route.Assembly.HandlersField)
 	buffer.WriteString("\t\t\tHandler: func(ctx context.Context, in *apikit.Input) (apikit.Response, error) {\n")
 	arguments := make([]string, 0, len(route.Params)+1)

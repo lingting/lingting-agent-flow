@@ -143,7 +143,6 @@ func (rt *router) routes() []apiRoute {
 	hostService := rt.availabilityGuard(rt.hosts.hosts != nil, "执行节点服务未初始化")
 	recordService := rt.availabilityGuard(rt.executions.records != nil, "执行记录服务未初始化")
 	historyService := rt.availabilityGuard(rt.history.history != nil, "历史查询服务未初始化")
-	streamService := rt.availabilityGuard(rt.eventStream.history != nil, "历史查询服务未初始化")
 	codeSaveService := rt.availabilityGuard(
 		rt.codeSaves.queries != nil,
 		"代码保存记录查询服务未初始化",
@@ -475,20 +474,14 @@ func (rt *router) routes() []apiRoute {
 			methodNotAllowed: "该接口只支持 POST 请求",
 		},
 
-		// 事件时间线与实时流：都是只读历史读取，实时流只支持 GET。
+		// 事件时间线：只读历史读取与实时流共用同一套安全摘要。实时流（
+		// /tasks/{taskID}/events/stream）已迁入类型化路由，由 apikit 的 SSE 适配层承担。
 		{
 			pattern:          matchTask + "/" + eventsSegment,
 			methods:          get(rt.history.listEvents),
 			guard:            guardFor(historyService, rt.pathIDGuard(paramTaskID)),
 			allow:            "GET, HEAD",
 			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchTask + "/" + eventsSegment + "/" + eventStreamSegment,
-			methods:          get(rt.eventStream.streamTaskEvents),
-			guard:            guardFor(streamService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET",
-			methodNotAllowed: "事件流只支持 GET 请求",
 		},
 		{
 			pattern:          matchTask + "/" + sessionsSegment + "/" + matchSessionID,
