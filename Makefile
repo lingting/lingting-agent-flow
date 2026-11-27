@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check vet test test-cases test-real test-runner build release release-dist release-verify release-notes run web-install web-build web-dev web-verify serve clean check
+.PHONY: gen fmt fmt-check vet test test-cases test-real test-runner build release release-dist release-verify release-notes run web-install web-build web-dev web-verify serve clean check
 
 VERSION ?= dev
 # 开发构建使用短提交便于阅读；正式发布制品中的提交由 cmd/agentflow-release 写入完整 SHA。
@@ -42,13 +42,20 @@ SOURCE_WORKFLOW ?=
 SOURCE_RUN_ID ?=
 ATTESTATION_PROVIDER ?=
 
-fmt:
-	gofmt -w cmd internal tests
+# gen 生成类型化路由注册代码。
+#
+# 生成物不入库（D4），因此构建、格式化与静态检查都必须先生成：packages/ 下的生成包
+# 不存在时 go build / go vet / gofmt 都会失败。
+gen:
+	go run ./cmd/agentflow-gen
 
-fmt-check:
-	@gofmt -l cmd internal tests
+fmt: gen
+	gofmt -w cmd internal tests packages
 
-vet:
+fmt-check: gen
+	@gofmt -l cmd internal tests packages
+
+vet: gen
 	go vet ./...
 
 # test 是本地普通门禁入口：全部普通 Case 都由统一执行器运行，不再有 go test 入口。
@@ -90,21 +97,21 @@ web-dev:
 
 # serve 启动完整应用服务（HTTP API、内嵌页面与后台服务）。
 # 开发模式下页面由 Vite+ 提供，因此关闭内嵌产物的强校验：全新检出也能直接启动后端。
-serve:
+serve: gen
 	go run ./cmd/agentflow server --require-web-ui=false
 
-build:
+build: gen
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/agentflow
 
 # release 是唯一推荐的单文件生产构建入口：先构建前端，再编译 Go，
 # 保证二进制中的 UI 与当前源码一致；顺序不可颠倒。
-release: web-build web-verify
+release: gen web-build web-verify
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/agentflow
 
 # release-dist 生成跨平台发布制品：先构建并校验前端产物，再交叉编译各目标平台，
 # 最后写出压缩包、SHA256SUMS 与 release-manifest.json 并自检。
 # 正式版本必须通过 VERSION=vMAJOR.MINOR.PATCH 传入；缺省值 dev 只用于本地核对打包流程。
-release-dist: web-build web-verify
+release-dist: gen web-build web-verify
 	go run ./cmd/agentflow-release -version "$(VERSION)" -output "$(RELEASE_DIR)" \
 		-platforms "$(RELEASE_PLATFORMS)" \
 		-node-version "$(NODE_VERSION)" \
@@ -116,11 +123,11 @@ release-dist: web-build web-verify
 
 # release-verify 核验已生成的发布目录：版本与提交一致、平台覆盖完整、资产摘要匹配、
 # 目录中没有多余文件。发布工作流在构建之后与下载之后都执行同一入口。
-release-verify:
+release-verify: gen
 	go run ./cmd/agentflow-release verify-release -dir "$(RELEASE_DIR)" -version "$(VERSION)"
 
 # release-notes 由发布清单生成 Release 说明（要求清单已声明来源信息）。
-release-notes:
+release-notes: gen
 	go run ./cmd/agentflow-release notes -dir "$(RELEASE_DIR)" -version "$(VERSION)" -output "$(RELEASE_NOTES)"
 
 run: serve

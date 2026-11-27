@@ -129,6 +129,12 @@ type Deps struct {
 	ProjectExecution *app.ProjectExecutionService
 	// Logger 是日志器，为空时使用 slog.Default。
 	Logger *slog.Logger
+	// MountRoutes 在 API 路由表建立后把生成的路由挂到同一个 ServeMux 上。
+	//
+	// 它由 internal/httpserver 注入：生成的注册代码引用 Handler，而 Handler 只依赖
+	// packages/sdk-go/apikit，不能反向引用生成包。为空表示本次没有生成路由，只有手写
+	// 路由表生效；404、405 与请求标识在两套路由之间只有一份实现。
+	MountRoutes func(mux *http.ServeMux)
 }
 
 // NewHandler 构造挂在根路径上的 API 处理器。
@@ -188,7 +194,11 @@ func NewHandler(deps Deps) http.Handler {
 		),
 		logger: logger,
 	}
-	return withRequestID(router.newMux())
+	mux := router.newMux()
+	if deps.MountRoutes != nil {
+		deps.MountRoutes(mux)
+	}
+	return withRequestID(mux)
 }
 
 // router 持有 API 处理器。
@@ -197,7 +207,7 @@ func NewHandler(deps Deps) http.Handler {
 // 处理器本身不再承担"服务是否可用"的分发职责。
 type router struct {
 	// roles 处理角色配置的查询与更新；服务未初始化时接口返回 503。
-	roles *roleHandler
+	roles *RoleHandler
 	// projects 处理项目管理接口；服务未初始化时接口返回 503。
 	projects *projectHandler
 	// overview 处理概览汇总的只读计数接口；服务未初始化时接口返回 503。

@@ -1,0 +1,124 @@
+# V5 路线图 · 类型化 Handler 与统一 TypeScript SDK
+
+> 规则：`.steps` 路线图规范（版本 `README.md` → 门禁步骤 `s0/p0.md` → 小节 `p$k.md` 逐个生成 → 决策 `p$k_决策$m.md`）。
+> 本文件是 V5 的唯一版本级来源；需求细节只引用，不复制；不含排期、工期与天次。
+> 当前状态：`s0/p0.md`（现状与可行性结论）、`s0/p1.md`（技术路线与契约方案）、`s0/p1_决策1.md`（D1–D7 裁决）
+> 已生成；尚未开始任何实现。
+
+## 1. 作用与交付终点
+
+V5 只解决一件事：**HTTP API 的定义、类型与调用只有一份来源——Go 后端。**
+
+现状（详见 [`s0/p0.md`](s0/p0.md) §2）：Go 侧在 `internal/httpapi/routes.go` 手写 74 条路径模式、87 次方法注册、
+87 个 `(w http.ResponseWriter, r *http.Request)` 处理函数；前端 `lingting-agent-flow-ui/src/lib/api/` 手写
+124 个导出类型、73 条路径构造与 76 处请求调用。两份定义靠人工保持一致，`types.ts` 的注释已经在逐条
+声明"与 Go 端某类型一一对应"。
+
+V5 终态链路：
+
+```text
+Go Handler（类型化函数签名）+ @api 注释（只写 Method / Path）
+        │
+        ▼
+Go Generator（go/ast + go/types 扫描，不执行 Handler）
+        │
+        ▼
+API Metadata / IR（路由、参数来源、DTO、响应与错误语义、流式响应）
+        │
+        ├── routes.gen.go：路由注册 + 参数解析 + 响应/错误适配
+        └── TypeScript SDK：方法、路径、请求/响应类型、错误、SSE 入口
+        │
+        ▼
+Web 模块调用生成入口 / 前端只使用 SDK
+```
+
+交付终点（逐条可观察）：
+
+1. 全部现有业务 API Handler 改写为类型化签名，不接收 `http.ResponseWriter` / `*http.Request`。
+2. 路由注册、Path / Query / Body 解析、参数校验、状态码与错误映射全部由生成代码承担。
+3. 前端不再存在任何与 Go 后端重复的 API 定义、Request / Response 类型或 Endpoint 清单。
+4. 旧的 `internal/httpapi/routes.go` 路由表与 `lingting-agent-flow-ui/src/lib/api/` 手写定义全部删除。
+5. 生成文件与源码一致性由命令与 CI 检出，不靠人工记忆。
+
+**范围（必须完成）**：全量 Handler 重写、Go 注释 DSL、API Metadata / IR、Go 路由生成、TypeScript SDK 生成、
+前端全面迁移、旧定义删除。
+
+**明确不做**：
+
+- 不设计或迁移鉴权（无鉴权声明、无鉴权元数据、无鉴权任务）。
+- 不生成 Java SDK；不以更换 Web 框架为前提；不以 OpenAPI 文件代替 TypeScript SDK。
+- 不只迁移部分 API，不保留旧 `net/http` Handler 作为备用实现，不保留手写注册表，不允许前后端两套 API 定义长期并存。
+- 不借 V5 修改领域业务规则，不重构与 API、类型契约和 SDK 无关的模块。
+- 不评估工期，不写排期与天次。
+
+## 2. 引用源
+
+| 源 | 位置 | 提供什么 |
+|---|---|---|
+| 接口契约 | [docs/http-api.md](../../docs/http-api.md) | 现有接口的路径、请求边界、状态码与错误语义；V5 迁移不得改变这些对外语义 |
+| 架构边界 | [docs/architecture.md](../../docs/architecture.md) | 执行链路分层与状态收口；HTTP 入口之外不得改领域规则 |
+| 包职责与依赖方向 | [docs/workspace.md](../../docs/workspace.md) | DSL 类型、生成器、生成产物的落点与依赖方向 |
+| 前端约束 | [docs/frontend.md](../../docs/frontend.md) | API 调用、状态映射、单文件交付与前端测试约束 |
+| 测试规范 | [docs/testing.md](../../docs/testing.md) | Case 模型、唯一执行入口 `agentflow-test`、真实依赖授权 |
+| 工程约定与红线 | [AGENTS.md](../../AGENTS.md) | 语言、依赖准入、数据库约束、测试授权、文档同步 |
+| 构建与门禁 | [Makefile](../../Makefile)、[.github/workflows/ci.yml](../../.github/workflows/ci.yml)、[docs/development.md](../../docs/development.md) | 格式、静态检查、前端门禁、产物校验与发布顺序 |
+| 上一版本终态 | [.steps/V4-final.md](../V4-final.md) | V4 交付边界与遗留事项 |
+| 现状事实基线 | [s0/p0.md](s0/p0.md) | 本次静态盘点的路由、Handler、DTO、特殊响应、前端 API 事实与证据路径 |
+
+## 3. 进度表
+
+- [ ] **s0 门禁：现状基线与技术路线** —— 核实后端 74 条路径模式 / 87 次方法注册 / 87 个 `(w, r)` 处理函数、DTO 与特殊 HTTP 行为，以及前端 124 个类型、73 条路径与 76 处调用；裁决类型化签名、参数标记、错误映射、SSE 协议、IR 与 TS 映射、生成接入方式；只产出结论与方案，不写业务代码。〔验收见 [`s0/p0.md`](s0/p0.md) §6〕
+
+口径：
+
+- 本表只列**已生成**的步骤；后续步骤在 s0 通过后按现状生成各自的 `p0.md`，不预写数量、编号与验收。
+- 小节验收在 `p$k.md` 内勾选，整步验收在步骤 `p0.md` 内勾选；整步验收通过后才勾选本表对应行。
+- 只有已验收才算完成：代码写完不等于验收通过。
+
+## 4. 步骤与小节
+
+- 每个步骤先出 `p0.md`（现状与边界），再由它按现状逐个生成 `p$k.md`（方案与执行记录）；`p0.md` 不写小节划分表、小节验收与小节级决策点。
+- 一次会话只推进一个步骤，必要时只推进该步一到两个小节；跨步骤的改动先回到该步 `p0.md` 补记。
+- s0 是门禁：s0 的路线裁决完成前，不开始任何 Handler 重写、路由生成或 SDK 生成。
+- V5 不允许"先迁移一部分 API 再说"：迁移可以分批执行，但每一步都处于同一新体系内；版本结束前旧定义必须全部删除，不允许双轨并存。
+- 需求或范围变化只更新本文件与当前步 `p0.md`，不改已确定的步骤编号。
+
+## 5. 版本级验收
+
+### 5.1 Handler 与 DSL
+
+- [ ] 现有全部 API（74 条路径模式 / 87 次方法注册，见 `s0/p0.md` §2.2）都有类型化 Handler；不存在只迁移部分接口的情况。
+- [ ] 业务 Handler 不接收 `http.ResponseWriter`、`*http.Request`、`http.Handler`、`http.HandlerFunc`；`net/http` 只用于生成的 Adapter、路由运行时与 Web 基础设施。
+- [ ] Handler 不通过 `r.URL.Query()`、`r.PathValue()`、`json.NewDecoder(r.Body)` 或 context 携带原始请求自行解析 HTTP 输入。
+- [ ] 函数签名完整表达 Path / Query / Body / Header / Cookie 与成功、特殊响应、错误返回；不以 `any` / `interface{}` 逃避类型声明。
+- [ ] `@api` 只声明 Method、Path 与必要的路由描述，不重复声明函数签名已表达的类型信息。
+- [ ] 生成器能发现全部 Handler；重复 Method + Path、非法 Method / Path、Path 占位符与 Path 参数不匹配均直接失败。
+- [ ] 特殊响应（SSE 等）有类型化表达，不以保留 `http.ResponseWriter` 规避迁移。
+
+### 5.2 生成的 Go 注册代码
+
+- [ ] 全部路由注册、Path / Query / Body 解析、参数校验、响应序列化与错误映射由生成代码承担；Web 模块只调用统一生成入口。
+- [ ] `internal/httpapi/routes.go` 的手写路由表被生成物取代；不存在新旧两套路由定义，也不使用 `init()` 或 blank import 收集。
+- [ ] 现有特殊行为逐条保留：`Allow` 与 JSON 405、JSON 404、Path 标识校验、依赖缺失 503、`201` / `202` / `204`、SSE 响应头与心跳、断线游标、服务关闭、错误响应中的 `operation_result`、请求 ID。405 文案与依赖/方法的判定顺序按
+  [`s0/p1_决策1.md`](s0/p1_决策1.md) D6（全量依赖优先、文案统一推导）调整，`Allow` 取值不变。
+- [ ] 生成物可重复生成：连续两次生成结果一致，重新生成后工作区无差异。
+
+### 5.3 TypeScript SDK
+
+- [ ] SDK 覆盖全部 API：方法、路径、Path / Query / Body 参数、请求与响应类型、错误响应、特殊响应与 SSE 入口。
+- [ ] Required / Optional / Nullable 语义与 Go `encoding/json` 的实际行为一致（含指针、`omitempty`、`time.Time`）。
+- [ ] 无法准确映射的 Go 类型（自定义序列化、不透明类型、内嵌 domain 类型）不会静默猜测：要么准确生成，要么显式失败或要求 Schema Override。
+- [ ] SSE 有类型化入口，调用方不需自行拼 URL 或逐帧解析协议。
+
+### 5.4 前端
+
+- [ ] 所有业务页面、Hooks 与测试只使用生成 SDK；服务端 Request / Response 类型不再来自手写 `types.ts`。
+- [ ] 不再维护手写 Endpoint / Path 清单，调用代码中不存在自行拼接的 `/api/v1/...` 路径。
+- [ ] 不通过 `any`、强制类型断言或重复转换掩盖 SDK 类型不一致。
+- [ ] `pnpm check`、前端生产构建与前端用例通过（测试按 `docs/testing.md` 的授权规则在验证会话中执行）。
+
+### 5.5 生成与门禁
+
+- [ ] `Makefile` 目标与 CI 能检出"源码已改但生成文件未更新"：重新生成后 `git diff --exit-code`（或等价比较）失败即门禁失败。
+- [ ] DSL 扫描完整性、签名与占位符匹配、Query / Body 解析、Go→TS 映射、JSON 契约、Optional / Nullable、特殊响应与 SSE、错误映射、注册结果一致性都有可观察的用例或检查。
+- [ ] 实现完成后按文档约定同步 `docs/http-api.md` 与 `docs/frontend.md`（代码编辑期间不改文档）。

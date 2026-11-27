@@ -5,47 +5,30 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
+
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 )
 
-// 错误代码：面向调用方的稳定标识，前端据此区分错误类别，展示文案由 message 提供。
+// 错误代码：面向调用方的稳定标识，取值定义在 packages/sdk-go/apikit。
+//
+// 旧路由表与类型化路由共用同一份取值：前端按 code 区分错误类别，展示文案由 message
+// 提供，两套路由不得各自维护一套字符串。
 const (
-	// CodeNotFound 表示请求的 API 路径不存在。
-	CodeNotFound = "not_found"
-	// CodeMethodNotAllowed 表示路径存在但不支持该 HTTP 方法。
-	CodeMethodNotAllowed = "method_not_allowed"
-	// CodeInternal 表示服务内部错误。
-	CodeInternal = "internal_error"
-	// CodeInvalidRequest 表示请求体或查询参数不合法。
-	CodeInvalidRequest = "invalid_request"
-	// CodeConflict 表示资源当前状态不允许该操作。
-	CodeConflict = "state_conflict"
-	// CodePreconditionFailed 表示执行所需的前置条件尚未满足，
-	// 例如任务缺少受管理的运行中容器，或执行节点未通过环境预检。
-	CodePreconditionFailed = "precondition_failed"
-	// CodeExecutionFailed 表示执行已经发生但未成功：失败、超时、取消或中断。
-	CodeExecutionFailed = "execution_failed"
-	// CodeExecutionNotPersisted 表示执行已结束但最终状态未能完整写入。
-	CodeExecutionNotPersisted = "execution_not_persisted"
-	// CodeEnvironmentUnavailable 表示环境管理或后台构建服务未装配、未启动或已停止。
-	//
-	// 它与"环境不存在"不同：目标对象可能存在，只是本进程没有能力执行该操作。
-	CodeEnvironmentUnavailable = "environment_management_unavailable"
-	// CodeEnvironmentBuildInProgress 表示该环境已有构建在进行中。
-	CodeEnvironmentBuildInProgress = "environment_build_in_progress"
-	// CodeEnvironmentBuildFailed 表示构建已经执行且确定失败。
-	CodeEnvironmentBuildFailed = "environment_build_failed"
-	// CodeEnvironmentBuildUncertain 表示构建被中断，结果无法确认。
-	//
-	// 它不等于失败：镜像可能已经生成。调用方必须显式重建或人工核验后才有结论。
-	CodeEnvironmentBuildUncertain = "environment_build_uncertain"
-	// CodeEnvironmentInitFailed 表示环境工作空间的远程初始化失败。
-	//
-	// 响应里带着失败步骤的具体原因：SSH 连接、远程目录、写入与版本记录失败需要使用者
-	// 判断后续操作，不能折叠成通用内部错误。
-	CodeEnvironmentInitFailed = "environment_init_failed"
+	CodeNotFound                   = apikit.CodeNotFound
+	CodeMethodNotAllowed           = apikit.CodeMethodNotAllowed
+	CodeInternal                   = apikit.CodeInternal
+	CodeInvalidRequest             = apikit.CodeInvalidRequest
+	CodeConflict                   = apikit.CodeConflict
+	CodePreconditionFailed         = apikit.CodePreconditionFailed
+	CodeExecutionFailed            = apikit.CodeExecutionFailed
+	CodeExecutionNotPersisted      = apikit.CodeExecutionNotPersisted
+	CodeEnvironmentUnavailable     = apikit.CodeEnvironmentUnavailable
+	CodeEnvironmentBuildInProgress = apikit.CodeEnvironmentBuildInProgress
+	CodeEnvironmentBuildFailed     = apikit.CodeEnvironmentBuildFailed
+	CodeEnvironmentBuildUncertain  = apikit.CodeEnvironmentBuildUncertain
+	CodeEnvironmentInitFailed      = apikit.CodeEnvironmentInitFailed
 )
 
 // ErrorBody 是统一的错误描述。
@@ -92,17 +75,12 @@ func writeErrorWithOperationResult(
 	writeJSON(w, r, logger, status, payload)
 }
 
-// writeJSON 以 JSON 写出响应，编码失败时只记录日志，不再改动已写出的状态码。
+// writeJSON 以 JSON 写出响应。
+//
+// 实现只有一份（packages/sdk-go/apikit）：旧路由表与类型化路由写出的响应头、状态码与
+// 编码失败处理完全一致。
 func writeJSON(w http.ResponseWriter, r *http.Request, logger *slog.Logger, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	if payload == nil {
-		return
-	}
-	if err := json.NewEncoder(w).Encode(payload); err != nil && logger != nil {
-		logger.WarnContext(r.Context(), "写出 JSON 响应失败", slog.String("error", err.Error()))
-	}
+	apikit.WriteJSON(w, r, logger, status, payload)
 }
 
 // writeError 写出统一错误响应。
@@ -114,5 +92,5 @@ func writeError(
 	code string,
 	message string,
 ) {
-	writeJSON(w, r, logger, status, errorResponse(code, message, requestIDFrom(r.Context())))
+	apikit.WriteError(w, r, logger, apikit.Mapping{Status: status, Code: code, Message: message})
 }

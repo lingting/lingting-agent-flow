@@ -1,0 +1,246 @@
+package apikit
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strings"
+)
+
+// 错误代码：面向调用方的稳定标识。
+//
+// 取值与既有 HTTP 契约完全一致，前端按 code 区分错误类别；新增取值只能追加，不得
+// 改变已发布取值的语义。
+const (
+	// CodeNotFound 表示请求的接口或资源不存在。
+	CodeNotFound = "not_found"
+	// CodeMethodNotAllowed 表示路径存在但不支持该 HTTP 方法。
+	CodeMethodNotAllowed = "method_not_allowed"
+	// CodeInternal 表示服务内部错误。
+	CodeInternal = "internal_error"
+	// CodeInvalidRequest 表示请求体或查询参数不合法。
+	CodeInvalidRequest = "invalid_request"
+	// CodeConflict 表示资源当前状态不允许该操作。
+	CodeConflict = "state_conflict"
+	// CodePreconditionFailed 表示执行所需的前置条件尚未满足。
+	CodePreconditionFailed = "precondition_failed"
+	// CodeExecutionFailed 表示执行已经发生但未成功。
+	CodeExecutionFailed = "execution_failed"
+	// CodeExecutionNotPersisted 表示执行已结束但最终状态未能完整写入。
+	CodeExecutionNotPersisted = "execution_not_persisted"
+	// CodeEnvironmentUnavailable 表示环境管理或后台构建能力不可用。
+	CodeEnvironmentUnavailable = "environment_management_unavailable"
+	// CodeEnvironmentBuildInProgress 表示该环境已有构建在进行中。
+	CodeEnvironmentBuildInProgress = "environment_build_in_progress"
+	// CodeEnvironmentBuildFailed 表示构建已经执行且确定失败。
+	CodeEnvironmentBuildFailed = "environment_build_failed"
+	// CodeEnvironmentBuildUncertain 表示构建被中断，结果无法确认。
+	CodeEnvironmentBuildUncertain = "environment_build_uncertain"
+	// CodeEnvironmentInitFailed 表示环境工作空间的远程初始化失败。
+	CodeEnvironmentInitFailed = "environment_init_failed"
+)
+
+// internalErrorMessage 是内部错误对外统一使用的说明。
+//
+// 底层细节只写日志：调用方拿到的是稳定文案，不是存储或进程内部信息。
+const internalErrorMessage = "服务内部错误"
+
+// ErrorBody 是统一错误描述，形状与既有 HTTP 契约一致。
+type ErrorBody struct {
+	// Code 是稳定的机器可读错误代码。
+	Code string `json:"code"`
+	// Message 是面向用户的中文说明。
+	Message string `json:"message"`
+	// RequestID 是本次请求的标识，缺省时不输出。
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// ErrorResponse 是统一错误响应结构。
+//
+// OperationResult 只由类型化错误载荷携带：失败语义不变，error.code 仍是权威的失败
+// 类别；载荷缺席时响应形状与不带载荷的版本完全一致。
+type ErrorResponse struct {
+	Error ErrorBody `json:"error"`
+	// OperationResult 是可选的结构化执行事实。
+	OperationResult any `json:"operation_result,omitempty"`
+}
+
+// Mapping 是一次错误映射结果。
+type Mapping struct {
+	// Status 是写出的 HTTP 状态码。
+	Status int
+	// Code 是错误响应中的稳定错误代码。
+	Code string
+	// Message 是面向用户的错误说明。
+	Message string
+	// Payload 是可选的结构化执行事实，写出为 operation_result；为空表示不带该字段。
+	Payload any
+}
+
+// Rule 是错误映射表的一条声明，按 errors.Is 或 errors.As 分类。
+//
+// 同一条规则只用其中一种匹配方式：Err 非空时按 errors.Is 比较，否则按 Type 做
+// errors.As 类型匹配。两者都为空属于无效规则，永远不会命中。
+type Rule struct {
+	// Err 是被分类的哨兵错误，按 errors.Is 比较。
+	Err error
+	// Type 是按 errors.As 比较的错误类型，填写该类型的零值（例如 app.SomeError{}）。
+	//
+	// 它用于"同一类失败共享一个错误码，但底层原因各不相同"的场景：哨兵无法表达
+	// 这种分类，类型可以。
+	Type any
+	// Status 是命中后的 HTTP 状态码。
+	Status int
+	// Code 是命中后的错误代码。
+	Code string
+}
+
+// matches 判断规则是否命中给定错误。
+func (r Rule) matches(err error) bool {
+	switch {
+	case r.Err != nil:
+		return errors.Is(err, r.Err)
+	case r.Type != nil:
+		// errors.As 需要一个指向目标类型的非 nil 指针：按声明的零值类型新建一个，
+		// 因此多个请求之间不共享可变状态。
+		target := reflect.New(reflect.TypeOf(r.Type))
+		return errors.As(err, target.Interface())
+	default:
+		return false
+	}
+}
+
+// ErrorTable 是按声明顺序匹配的错误映射表。
+//
+// 匹配依据是错误类别，不解析错误文本：同一底层错误在不同接口映射不一致时，由表内的
+// 规则顺序显式表达，不在 Handler 内自行选择状态码。包级不保存任何表实例，表只由装配
+// 方通过 Options.Errors 传入。
+type ErrorTable struct {
+	// rules 是声明顺序，即匹配顺序。
+	rules []Rule
+}
+
+// NewErrorTable 构造错误映射表。
+//
+// 规则顺序即匹配顺序：更具体的哨兵必须排在更宽泛的包装哨兵之前。
+func NewErrorTable(rules []Rule) *ErrorTable {
+	return &ErrorTable{rules: rules}
+}
+
+// Map 返回错误对应的映射结果。
+//
+// 请求解析错误（RequestError）优先识别为 400 invalid_request。命中规则时状态码、错误码
+// 取自规则，文案取错误自身的文本；未命中任何规则时按内部错误处理：500 + internal_error，
+// 文案固定隐藏，也不附加结构化载荷（未知异常下无法确认载荷可信）。
+func (t *ErrorTable) Map(err error) Mapping {
+	var invalid *RequestError
+	if errors.As(err, &invalid) {
+		return Mapping{
+			Status:  http.StatusBadRequest,
+			Code:    CodeInvalidRequest,
+			Message: invalid.message,
+		}
+	}
+	if t != nil {
+		for _, rule := range t.rules {
+			if !rule.matches(err) {
+				continue
+			}
+			return Mapping{
+				Status:  rule.Status,
+				Code:    rule.Code,
+				Message: strings.TrimSpace(err.Error()),
+				Payload: payloadOf(err),
+			}
+		}
+	}
+	return Mapping{
+		Status:  http.StatusInternalServerError,
+		Code:    CodeInternal,
+		Message: internalErrorMessage,
+	}
+}
+
+// Failure 是携带结构化执行事实的错误。
+//
+// 它只承载载荷，不改变错误类别：适配层仍按错误本身映射状态码与错误码，载荷只决定
+// 响应里是否出现 operation_result。
+type Failure struct {
+	// err 是原始错误，参与映射与日志。
+	err error
+	// payload 是结构化执行事实。
+	payload any
+}
+
+// Fail 把执行事实附加到错误上，由适配层写出为 operation_result。
+//
+// err 为空时返回 nil：没有失败就不要构造失败响应。payload 为 nil（含类型化零点）时
+// 等同于未附加载荷。
+func Fail(err error, payload any) error {
+	if err == nil {
+		return nil
+	}
+	return &Failure{err: err, payload: payload}
+}
+
+// Error 返回原始错误的说明。
+func (f *Failure) Error() string {
+	if f == nil || f.err == nil {
+		return ""
+	}
+	return f.err.Error()
+}
+
+// Unwrap 暴露原始错误，保留其类别供映射与 errors.Is / errors.As 继续判断。
+func (f *Failure) Unwrap() error {
+	if f == nil {
+		return nil
+	}
+	return f.err
+}
+
+// payloadOf 返回错误携带的结构化执行事实，未携带时返回 nil。
+func payloadOf(err error) any {
+	var failure *Failure
+	if !errors.As(err, &failure) {
+		return nil
+	}
+	return emptyAsNil(failure.payload)
+}
+
+// emptyAsNil 把 nil 与类型化零点统一折叠为 nil。
+//
+// 接口里保存的类型化 nil 指针不是 nil，直接写进响应会输出 `null`；载荷不存在时应当
+// 整字段缺席。
+func emptyAsNil(value any) any {
+	if value == nil {
+		return nil
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface, reflect.Chan, reflect.Func:
+		if reflected.IsNil() {
+			return nil
+		}
+	}
+	return value
+}
+
+// RequestError 是请求解析失败产生的错误。
+//
+// 它只表达 400 invalid_request：请求体或查询参数不合法由适配层判定，Handler 不重复
+// 判断协议层细节。
+type RequestError struct {
+	message string
+}
+
+// Error 返回面向用户的说明。
+func (e *RequestError) Error() string {
+	return e.message
+}
+
+// invalidRequest 构造请求解析失败错误。
+func invalidRequest(format string, args ...any) error {
+	return &RequestError{message: fmt.Sprintf(format, args...)}
+}

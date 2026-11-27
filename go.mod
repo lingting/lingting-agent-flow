@@ -8,6 +8,9 @@ require (
 	github.com/pressly/goose/v3 v3.27.2
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.52.0
+	// golang.org/x/tools 只用于生成期的 go/packages 类型加载（cmd/agentflow-gen 与
+	// internal/apigen）：不进入产品运行路径。准入记录见 .steps/v5/s0/p2.md §3.9。
+	golang.org/x/tools v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.53.0
 )
@@ -31,5 +34,6 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
+	golang.org/x/mod v0.36.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 )

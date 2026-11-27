@@ -8,15 +8,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lingting/agentflow/internal/app"
+	"github.com/lingting/agentflow/internal/httpapi"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
+	"github.com/lingting/agentflow/packages/sdk-go/apiroutes"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/httpapi"
 )
 
 // 服务生命周期相关的时间参数。
@@ -152,7 +153,7 @@ func New(options Options) (*Server, error) {
 	// 事件流是长连接：必须有一个由本服务关闭的连接级信号，否则 Shutdown 会一直
 	// 等到连接自身超时。信号在 Shutdown 开始时关闭，推送循环据此立即结束。
 	streamShutdown := make(chan struct{})
-	api := httpapi.NewHandler(httpapi.Deps{
+	deps := httpapi.Deps{
 		Shutdown:          streamShutdown,
 		Roles:             options.Roles,
 		Projects:          options.Projects,
@@ -184,7 +185,18 @@ func New(options Options) (*Server, error) {
 		Requirement:       options.Requirement,
 		ProjectExecution:  options.ProjectExecution,
 		Logger:            logger,
-	})
+	}
+	// 生成的路由注册在同一个 ServeMux 上：404、405 与请求标识在两套路由之间只有一份实现。
+	handlers := httpapi.NewHandlers(deps)
+
+	deps.MountRoutes = func(mux *http.ServeMux) {
+		apiroutes.Register(mux, handlers, apikit.Options{
+			Logger:   logger,
+			Shutdown: streamShutdown,
+			Errors:   httpapi.NewErrorTable(),
+		})
+	}
+	api := httpapi.NewHandler(deps)
 	web, err := buildWebHandler(options.Files, options.RequireWebUI, logger)
 	if err != nil {
 		return nil, err

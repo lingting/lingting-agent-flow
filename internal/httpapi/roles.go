@@ -96,39 +96,22 @@ type UpdateRoleRequest struct {
 	ToolsPolicy  *UpdateRoleToolsPolicyRequest `json:"tools_policy"`
 }
 
-// roleHandler 处理角色接口请求。
-type roleHandler struct {
+// RoleHandler 处理角色接口请求。
+type RoleHandler struct {
 	roles  *app.RoleService
 	logger *slog.Logger
 }
 
 // newRoleHandler 构造角色接口处理器。
-func newRoleHandler(roles *app.RoleService, logger *slog.Logger) *roleHandler {
+func newRoleHandler(roles *app.RoleService, logger *slog.Logger) *RoleHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &roleHandler{roles: roles, logger: logger}
-}
-
-// list 处理 GET /api/v1/roles。
-//
-// 已禁用角色保留在结果中并如实返回 enabled=false，便于诊断；创建任务时的角色
-// 选择器必须据此排除它们。
-func (h *roleHandler) list(w http.ResponseWriter, r *http.Request) {
-	roles, err := h.roles.List(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]RoleResponse, 0, len(roles))
-	for _, role := range roles {
-		records = append(records, roleResponse(role))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, RoleListResponse{Records: records, Total: len(records)})
+	return &RoleHandler{roles: roles, logger: logger}
 }
 
 // detail 处理 GET /api/v1/roles/{roleID}。
-func (h *roleHandler) detail(w http.ResponseWriter, r *http.Request) {
+func (h *RoleHandler) detail(w http.ResponseWriter, r *http.Request) {
 	roleID := pathID(r, paramRoleID)
 	role, err := h.roles.Get(r.Context(), roleID)
 	if err != nil {
@@ -141,7 +124,7 @@ func (h *roleHandler) detail(w http.ResponseWriter, r *http.Request) {
 // update 处理 PUT /api/v1/roles/{roleID}。
 //
 // 响应返回重新读取的真实保存结果，调用方据此刷新展示，不需要自行推测保存后的状态。
-func (h *roleHandler) update(w http.ResponseWriter, r *http.Request) {
+func (h *RoleHandler) update(w http.ResponseWriter, r *http.Request) {
 	roleID := pathID(r, paramRoleID)
 	var request UpdateRoleRequest
 	if !decodeJSONBodyWithLimit(w, r, h.logger, &request, maxRoleRequestBytes) {
@@ -169,7 +152,7 @@ func (h *roleHandler) update(w http.ResponseWriter, r *http.Request) {
 //
 // 工具策略无法换算成实际工具时返回 500：此时既不能返回一个"没有工具限制"的响应，也不能
 // 把服务端配置异常伪装成请求参数错误。
-func (h *roleHandler) writeDetail(w http.ResponseWriter, r *http.Request, role domain.Role) {
+func (h *RoleHandler) writeDetail(w http.ResponseWriter, r *http.Request, role domain.Role) {
 	response, err := roleDetailResponse(role)
 	if err != nil {
 		h.logger.ErrorContext(
@@ -277,7 +260,7 @@ func permissionNames(permissions []domain.ToolPermission) []string {
 //
 // 参数错误与不存在返回服务端给出的真实原因；内部错误只写日志，不把存储细节返回给
 // 调用方，也不把存储错误伪装成"角色不存在"。
-func (h *roleHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+func (h *RoleHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, app.ErrRoleInvalidInput), errors.Is(err, domain.ErrInvalidValue):
 		writeError(w, r, h.logger, http.StatusBadRequest, CodeInvalidRequest, err.Error())

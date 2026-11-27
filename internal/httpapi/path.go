@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 )
 
 // APIRoot 是全部后端接口的保留路径前缀。
@@ -15,10 +17,10 @@ const APIPrefix = APIRoot + "/v1"
 
 // IsAPIPath 判断请求路径是否属于 API 保留路径空间。
 //
-// 判定按路径段边界进行：/api、/api/、/api/v1/health 属于 API，而 /apiary、/apix
-// 不属于。因此不能用简单的字符串前缀判断，否则会把普通页面路径误判为接口。
+// 判定实现在 packages/sdk-go/apikit：与类型化路由运行时共用同一处，避免两套路由对
+// "/apiary"、"apix" 这类路径得出不同结论。
 func IsAPIPath(path string) bool {
-	return path == APIRoot || strings.HasPrefix(path, APIRoot+"/")
+	return apikit.IsAPIPath(path)
 }
 
 // pathID 返回路径参数去掉首尾空白后的取值。

@@ -244,14 +244,8 @@ func (rt *router) routes() []apiRoute {
 			methodNotAllowed: "该接口只支持 GET 请求",
 		},
 
-		// 角色：服务未装配时任何方法都返回 503；集合固定为四个，不提供新增与删除。
-		{
-			pattern:          matchRoles,
-			methods:          get(rt.roles.list),
-			guard:            roleService,
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
+		// 角色集合：`GET /api/v1/roles` 已迁入类型化路由（生成注册），这里只保留单角色路径。
+		// 单角色：服务未装配时任何方法都返回 503；集合固定为四个，不提供新增与删除。
 		{
 			pattern: matchRole,
 			methods: []apiRouteMethod{
