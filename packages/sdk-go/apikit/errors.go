@@ -147,7 +147,7 @@ func (t *ErrorTable) Map(err error) Mapping {
 	if errors.As(err, &outcome) {
 		return Mapping{
 			Status:  http.StatusInternalServerError,
-			Code:    outcome.code,
+			Code:    string(outcome.code),
 			Message: outcome.message,
 			Payload: emptyAsNil(outcome.payload),
 		}
@@ -255,14 +255,32 @@ func invalidRequest(format string, args ...any) error {
 	return &RequestError{message: fmt.Sprintf(format, args...)}
 }
 
+// ConclusionCode 是「执行已经发生、但结论不是成功」的受限错误代码集合。
+//
+// 它把这类结论收敛成封闭取值：新增结论只能在这里追加常量，Handler 不能自选任意
+// 错误代码。取值本身就是面向调用方的稳定错误代码。
+type ConclusionCode string
+
+// 结论代码取值。
+const (
+	// ConclusionExecutionFailed 表示执行已经发生但没有成功。
+	ConclusionExecutionFailed ConclusionCode = CodeExecutionFailed
+	// ConclusionExecutionNotPersisted 表示执行已结束但最终状态没有可靠写入。
+	ConclusionExecutionNotPersisted ConclusionCode = CodeExecutionNotPersisted
+	// ConclusionEnvironmentBuildFailed 表示环境构建已经执行且确定失败。
+	ConclusionEnvironmentBuildFailed ConclusionCode = CodeEnvironmentBuildFailed
+	// ConclusionEnvironmentBuildUncertain 表示环境构建被中断，结果无法确认。
+	ConclusionEnvironmentBuildUncertain ConclusionCode = CodeEnvironmentBuildUncertain
+)
+
 // OutcomeError 是"执行已经发生，但结论不是成功"的受限失败。
 //
-// 它与 RequestError 同属协议层可判定的失败：状态码固定 500，错误码只允许
-// execution_failed 与 execution_not_persisted。Handler 用它表达"服务没有返回
-// 错误，但真实执行结论不是成功"，不需要、也不允许自行选择任意状态码与错误码。
+// 它与 RequestError 同属协议层可判定的失败：状态码固定 500，错误码只能取自
+// ConclusionCode 的声明集合。Handler 用它表达"服务没有返回错误，但真实执行结论不是
+// 成功"，不需要、也不允许自行选择任意状态码与错误码。
 type OutcomeError struct {
-	// code 是错误代码，取值只来自两个受限常量。
-	code string
+	// code 是错误代码，取值只来自 ConclusionCode 的声明集合。
+	code ConclusionCode
 	// message 是面向用户的说明，原样写出。
 	message string
 	// payload 是可选的结构化执行事实，写出为 operation_result。
@@ -279,10 +297,26 @@ func (e *OutcomeError) Error() string {
 // payload 通常会带本次执行的真实结论，调用方据此判断现场；payload 为 nil 时响应
 // 形状与不带载荷的版本一致。
 func Failed(message string, payload any) error {
-	return &OutcomeError{code: CodeExecutionFailed, message: message, payload: payload}
+	return &OutcomeError{code: ConclusionExecutionFailed, message: message, payload: payload}
 }
 
 // NotPersisted 构造「执行已结束但最终状态没有可靠写入」的失败。
 func NotPersisted(message string, payload any) error {
-	return &OutcomeError{code: CodeExecutionNotPersisted, message: message, payload: payload}
+	return &OutcomeError{code: ConclusionExecutionNotPersisted, message: message, payload: payload}
+}
+
+// Concluded 构造「执行已经发生、结论是 code」的失败。
+//
+// code 只能取自 ConclusionCode 的声明集合：状态固定 500，Handler 不能借它自选任意
+// 状态码。它覆盖 Failed / NotPersisted 之外的真实结论（例如环境构建失败与结果不确定）。
+func Concluded(code ConclusionCode, message string, payload any) error {
+	return &OutcomeError{code: code, message: message, payload: payload}
+}
+
+// InvalidRequest 构造「请求本身不合法」的失败。
+//
+// 它固定映射为 400 invalid_request，供需要在校验阶段自行判定取值的 Handler 使用：
+// 这类校验（例如路径段取值）不属于解析层能力，但状态码与错误码同样不允许 Handler 自选。
+func InvalidRequest(message string) error {
+	return &RequestError{message: message}
 }

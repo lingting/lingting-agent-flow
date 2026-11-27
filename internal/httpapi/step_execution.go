@@ -1,11 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -78,40 +74,6 @@ type ExecuteStepResponse struct {
 	FinalizationErrors []string  `json:"finalization_errors,omitempty"`
 	StartedAt          time.Time `json:"started_at"`
 	FinishedAt         time.Time `json:"finished_at"`
-}
-
-// decodeOptionalJSONBody 解析允许为空的请求体。
-//
-// 执行请求的全部字段都是可选的，因此空请求体等价于"使用默认执行参数"；
-// 其余校验（未知字段、多余内容）与通用解析保持一致，不放松对畸形请求的拒绝。
-func decodeOptionalJSONBody(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	target any,
-) bool {
-	limited := http.MaxBytesReader(w, r.Body, maxTaskRequestBytes)
-	decoder := json.NewDecoder(limited)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		if errors.Is(err, io.EOF) {
-			return true
-		}
-		writeError(w, r, logger, http.StatusBadRequest, CodeInvalidRequest, "请求体不是合法的 JSON")
-		return false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(
-			w,
-			r,
-			logger,
-			http.StatusBadRequest,
-			CodeInvalidRequest,
-			"请求体只能包含一个 JSON 对象",
-		)
-		return false
-	}
-	return true
 }
 
 // toAppRequest 把请求体转换为应用层请求。

@@ -1,11 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -20,11 +16,6 @@ const (
 	// cancelSegment 是取消动作的子路径段。
 	cancelSegment = "cancel"
 )
-
-// maxTaskRequestBytes 是任务请求体的最大字节数。
-//
-// 任务描述有长度上限，请求体限制防止超大请求占用内存。
-const maxTaskRequestBytes = 64 << 10
 
 // TaskResponse 是任务的对外表示。
 //
@@ -227,40 +218,4 @@ func parseVerificationCommands(raw []string) ([]domain.VerificationCommand, erro
 		})
 	}
 	return commands, nil
-}
-
-// decodeJSONBodyWithLimit 解析请求体 JSON，并把请求体大小限制在 limit 字节内。
-//
-// 未知字段一律拒绝：请求体只允许包含调用方确实可以修改的字段。
-func decodeJSONBodyWithLimit(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	target any,
-	limit int64,
-) bool {
-	limited := http.MaxBytesReader(w, r.Body, limit)
-	decoder := json.NewDecoder(limited)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		message := "请求体不是合法的 JSON"
-		if errors.Is(err, io.EOF) {
-			message = "请求体不能为空"
-		}
-		writeError(w, r, logger, http.StatusBadRequest, CodeInvalidRequest, message)
-		return false
-	}
-	// 请求体只能包含一个 JSON 对象，多余内容视为格式错误。
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(
-			w,
-			r,
-			logger,
-			http.StatusBadRequest,
-			CodeInvalidRequest,
-			"请求体只能包含一个 JSON 对象",
-		)
-		return false
-	}
-	return true
 }

@@ -186,7 +186,8 @@ func New(options Options) (*Server, error) {
 		ProjectExecution:  options.ProjectExecution,
 		Logger:            logger,
 	}
-	// 生成的路由注册在同一个 ServeMux 上：404、405 与请求标识在两套路由之间只有一份实现。
+	// 生成的路由注册由 httpapi.NewHandler 挂到同一个 ServeMux 上：404、405 与请求标识
+	// 只有一份实现。
 	handlers := httpapi.NewHandlers(deps)
 
 	deps.MountRoutes = func(mux *http.ServeMux) {

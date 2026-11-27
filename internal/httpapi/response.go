@@ -13,8 +13,8 @@ import (
 
 // 错误代码：面向调用方的稳定标识，取值定义在 packages/sdk-go/apikit。
 //
-// 旧路由表与类型化路由共用同一份取值：前端按 code 区分错误类别，展示文案由 message
-// 提供，两套路由不得各自维护一套字符串。
+// 这里只是把取值转发给同包与用例使用的别名：前端按 code 区分错误类别，展示文案由
+// message 提供，运行期只有 apikit 一份字符串。
 const (
 	CodeNotFound                   = apikit.CodeNotFound
 	CodeMethodNotAllowed           = apikit.CodeMethodNotAllowed
@@ -50,21 +50,6 @@ type ErrorResponse struct {
 	// 它的存在不改变错误语义：带该字段的响应仍然是失败响应，`error.code` 依旧是权威的
 	// 失败类别，`operation_result.verified` 为 true 也不代表本次 HTTP 请求成功。
 	OperationResult *ExecuteAndValidateStepResponse `json:"operation_result,omitempty"`
-}
-
-// errorPayload 构造带请求标识的错误响应。
-//
-// 它用于需要直接以 JSON 写出错误（而不是走统一写出函数）的接口：环境构建状态接口按
-// 真实构建状态选择状态码与载荷，错误体仍与统一错误协议一致。
-func errorPayload(code, message, requestID string) ErrorResponse {
-	return ErrorResponse{Error: ErrorBody{Code: code, Message: message, RequestID: requestID}}
-}
-
-// writeJSON 以 JSON 写出响应。
-// 实现只有一份（packages/sdk-go/apikit）：旧路由表与类型化路由写出的响应头、状态码与
-// 编码失败处理完全一致。
-func writeJSON(w http.ResponseWriter, r *http.Request, logger *slog.Logger, status int, payload any) {
-	apikit.WriteJSON(w, r, logger, status, payload)
 }
 
 // writeError 写出统一错误响应。

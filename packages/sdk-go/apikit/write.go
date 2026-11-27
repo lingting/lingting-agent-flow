@@ -18,7 +18,7 @@ type requestIDKey struct{}
 // WithRequestID 为每个请求生成标识并写入响应头与 context。
 //
 // 请求标识只用于把响应与日志关联，不参与业务判断，也不接受外部传入值；因此全仓库只有
-// 这一份实现（类型化路由与旧路由表共用）。
+// 这一份实现。
 func WithRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := newRequestID()

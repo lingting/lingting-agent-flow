@@ -1,15 +1,10 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 规划会话与规划运行时的路径段。
@@ -24,12 +19,10 @@ const (
 	planningReleaseSegment = "release"
 )
 
-// 本文件提供规划会话与规划运行时的最小诊断接口与两个显式动作接口。
+// 本文件定义规划会话与规划运行时的对外表示与转换函数。
 //
-// 本层只做协议转换，不实现任何规划业务：读取会话直接调用
-// PlanningSessionService.Get，核验现场调用 PlanningRuntimeService.InspectPlanningRuntime，
-// 准备与释放分别调用 Prepare 与 Release。因此接口返回的事实与生产服务完全一致，
-// 不存在"接口说资源还在、服务却认为已经释放"的第二套判断。
+// 转换只做字段搬运：状态取值原样输出，未知状态不归一化；接口返回的事实与生产服务
+// 完全一致，不存在"接口说资源还在、服务却认为已经释放"的第二套判断。
 
 // PlanningSessionResponse 是单个规划会话的对外表示。
 //
@@ -156,207 +149,16 @@ type PlanningRuntimeReleaseResponse struct {
 	SnapshotReleased bool `json:"snapshot_released"`
 }
 
-// planningPrepareRequest 是准备规划运行环境的请求体。
+// PlanningPrepareRequest 是准备规划运行环境的请求体。
 //
 // 请求体可整体省略：省略时执行节点取自规划会话已持久化的绑定，这正是进程重启后的
 // 恢复路径。显式给出 host_id 时仍必须与会话已绑定的节点一致，否则生产服务返回冲突。
-type planningPrepareRequest struct {
+type PlanningPrepareRequest struct {
 	// HostID 是可选执行节点标识。
 	HostID string `json:"host_id"`
 }
 
 // planningHandler 处理规划会话业务、规划运行时诊断与两阶段分析接口。
-type planningHandler struct {
-	sessions *app.PlanningSessionService
-	runtime  *app.PlanningRuntimeService
-	analysis *app.PlanningAnalysisService
-	logger   *slog.Logger
-}
-
-// newPlanningHandler 构造规划接口处理器。
-//
-// 服务为空时仍返回处理器，接口由路由前置检查统一给出 503。
-func newPlanningHandler(
-	sessions *app.PlanningSessionService,
-	runtime *app.PlanningRuntimeService,
-	analysis *app.PlanningAnalysisService,
-	logger *slog.Logger,
-) *planningHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &planningHandler{
-		sessions: sessions,
-		runtime:  runtime,
-		analysis: analysis,
-		logger:   logger,
-	}
-}
-
-// detail 处理 GET /api/v1/planning/sessions/{sessionID}。
-func (h *planningHandler) detail(w http.ResponseWriter, r *http.Request) {
-	session, err := h.sessions.Get(r.Context(), pathID(r, paramSessionID))
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, PlanningSessionDetailResponse{
-		Session: planningSessionResponse(session),
-	})
-}
-
-// inspectRuntime 处理 GET /api/v1/planning/sessions/{sessionID}/runtime。
-//
-// 它只读核验远端现场，不创建、启动、停止或删除任何规划资源；现场与数据库绑定不一致
-// 时如实返回冲突错误，且不改写数据库中的绑定。
-func (h *planningHandler) inspectRuntime(w http.ResponseWriter, r *http.Request) {
-	inspection, err := h.runtime.InspectPlanningRuntime(
-		r.Context(),
-		app.InspectPlanningRuntimeRequest{PlanningSessionID: pathID(r, paramSessionID)},
-	)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, planningInspectionResponse(inspection))
-}
-
-// prepareRuntime 处理 POST /api/v1/planning/sessions/{sessionID}/runtime/prepare。
-//
-// 它复用生产 Prepare：已登记的规划容器与快照卷按既有策略核验并复用，容器已确认退出时
-// 重新启动同一个容器；容器或卷与记录不一致时失败关闭，不会创建替代资源。
-func (h *planningHandler) prepareRuntime(w http.ResponseWriter, r *http.Request) {
-	sessionID := pathID(r, paramSessionID)
-	var body planningPrepareRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	hostID, err := h.resolvePrepareHost(r, sessionID, body.HostID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	detail, err := h.runtime.Prepare(r.Context(), app.PreparePlanningRuntimeRequest{
-		PlanningSessionID: sessionID,
-		HostID:            hostID,
-	})
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, planningRuntimeDetailResponse(detail))
-}
-
-// resolvePrepareHost 解析本次准备使用的执行节点标识。
-//
-// 显式给出的标识优先：是否与会话已绑定的节点一致由生产服务判定，接口层不重复这套规则。
-// 未给出时取会话已持久化的绑定，因此进程重启后的恢复不需要调用方重新指定节点。
-func (h *planningHandler) resolvePrepareHost(
-	r *http.Request,
-	sessionID string,
-	explicit string,
-) (string, error) {
-	hostID := strings.TrimSpace(explicit)
-	if hostID != "" {
-		return hostID, nil
-	}
-	session, err := h.sessions.Get(r.Context(), sessionID)
-	if err != nil {
-		return "", err
-	}
-	if session.HostID == nil {
-		return "", errors.Join(
-			app.ErrPlanningRuntimeInvalidInput,
-			errors.New("规划会话尚未绑定执行节点，准备运行环境必须显式指定 host_id"),
-		)
-	}
-	return session.HostID.String(), nil
-}
-
-// releaseRuntime 处理 POST /api/v1/planning/sessions/{sessionID}/runtime/release。
-//
-// 它复用生产 Release：只删除本会话登记并核验归属的容器与快照卷，释放完成后清空绑定。
-func (h *planningHandler) releaseRuntime(w http.ResponseWriter, r *http.Request) {
-	result, err := h.runtime.Release(r.Context(), app.ReleasePlanningRuntimeRequest{
-		PlanningSessionID: pathID(r, paramSessionID),
-	})
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, PlanningRuntimeReleaseResponse{
-		Session:           planningSessionResponse(result.Session),
-		ContainerReleased: result.ContainerReleased,
-		SnapshotReleased:  result.SnapshotReleased,
-	})
-}
-
-// writeError 把规划相关错误映射为统一错误响应。
-//
-// 类别只决定 HTTP 语义，具体失败位置由消息中的阶段名给出：调用方不需要解析错误文本
-// 就能区分"目标不存在""前置条件缺失""现场冲突"与"远程状态不确定"。
-func (h *planningHandler) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case isPlanningAnalysisError(err):
-		// 两阶段分析已经真实执行但没有产出可用结论：既不能报成功，也不能当作参数错误。
-		status = http.StatusInternalServerError
-		code = CodeExecutionFailed
-	case errors.Is(err, app.ErrPlanningAnalysisNotPersisted):
-		status = http.StatusInternalServerError
-		code = CodeExecutionNotPersisted
-	case errors.Is(err, app.ErrPlanningRuntimeInvalidInput),
-		errors.Is(err, app.ErrPlanningAnalysisInvalidInput),
-		errors.Is(err, app.ErrPlanningSessionInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrPlanningRuntimeNotFound),
-		errors.Is(err, app.ErrPlanningAnalysisNotFound),
-		errors.Is(err, app.ErrPlanningSessionNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrPlanningRuntimeConflict),
-		errors.Is(err, app.ErrPlanningAnalysisConflict),
-		errors.Is(err, app.ErrPlanningSessionStateConflict),
-		errors.Is(err, app.ErrPlanningRuntimeUncertain),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		// 现场冲突与"状态无法确认"都不是参数错误：绑定存在但与远程事实不一致，
-		// 必须先核验现场，接口不得顺手清理或重建资源。
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrPlanningRuntimePrerequisite),
-		errors.Is(err, domain.ErrValidationPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	case errors.Is(err, app.ErrPlanningRuntimeNotPersisted):
-		// 远程副作用已经发生但绑定没落库：既不能报成功，也不能当作普通失败。
-		status = http.StatusInternalServerError
-		code = CodeExecutionNotPersisted
-	case errors.Is(err, app.ErrPlanningRuntimeFailed):
-		// 操作已经真实执行但没有成功。
-		status = http.StatusInternalServerError
-		code = CodeExecutionFailed
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError && code == CodeInternal {
-		h.logger.ErrorContext(r.Context(), "规划接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	if code == CodeExecutionNotPersisted {
-		// 失败事实已经落库到会话的失败摘要；响应只回传同一份脱敏裁剪后的说明，
-		// 不把底层存储细节、凭据或完整提示词交给客户端。
-		message = domain.ClipFeedbackText(message, domain.MaxFeedbackReason)
-	}
-	writeError(w, r, h.logger, status, code, message)
-}
-
-// planningSessionResponse 把领域记录转换为对外表示。
 func planningSessionResponse(session domain.PlanningSession) PlanningSessionResponse {
 	response := PlanningSessionResponse{
 		ID:               session.ID.String(),

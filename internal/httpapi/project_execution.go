@@ -1,22 +1,16 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
-// 本文件实现项目执行与进度接口。
+// 本文件定义项目执行与进度的对外表示与转换函数。
 //
-// Handler 只做协议转换、输入校验、DTO 映射与错误映射：状态迁移、执行权与顺序判定全部
-// 在 internal/domain 与 internal/app 完成。请求不接受任务状态、租约 owner、epoch、
-// 执行结果或任务顺序，也不提供"提前启动某个后续任务"的入口。
+// 转换只做字段搬运：状态迁移、执行权与顺序判定全部在 internal/domain 与 internal/app
+// 完成，接口层不推断结论、不补默认值。
 
 // 项目执行相关的路径段。
 const (
@@ -149,150 +143,6 @@ type RequirementProgressResponse struct {
 	CurrentTaskID string `json:"current_task_id,omitempty"`
 	// NextTaskID 是下一个可执行的任务标识。
 	NextTaskID string `json:"next_task_id,omitempty"`
-}
-
-// projectExecutionHandler 处理项目执行与进度接口请求。
-type projectExecutionHandler struct {
-	execution    *app.ProjectExecutionService
-	requirements *app.RequirementService
-	logger       *slog.Logger
-}
-
-// newProjectExecutionHandler 构造项目执行接口处理器。
-func newProjectExecutionHandler(
-	execution *app.ProjectExecutionService,
-	requirements *app.RequirementService,
-	logger *slog.Logger,
-) *projectExecutionHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &projectExecutionHandler{
-		execution:    execution,
-		requirements: requirements,
-		logger:       logger,
-	}
-}
-
-// start 处理 POST /api/v1/projects/{projectID}/start。
-func (h *projectExecutionHandler) start(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	result, err := h.execution.Start(r.Context(), projectID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, projectExecutionResponse(result))
-}
-
-// cancel 处理 POST /api/v1/projects/{projectID}/cancel。
-func (h *projectExecutionHandler) cancel(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	result, err := h.execution.Cancel(r.Context(), projectID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, projectExecutionResponse(result))
-}
-
-// execution 处理 GET /api/v1/projects/{projectID}/execution。
-//
-// 只读：查询不触发启动、续租、释放或任何其他写操作。
-func (h *projectExecutionHandler) executionStatus(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	result, err := h.execution.Execution(r.Context(), projectID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, projectExecutionResponse(result))
-}
-
-// tasks 处理 GET /api/v1/projects/{projectID}/tasks。
-//
-// 只读：列表顺序由服务端的项目内排序规则固定，不接受客户端排序参数。
-func (h *projectExecutionHandler) tasks(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	views, err := h.execution.ListTasks(r.Context(), projectID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, ProjectTaskListResponse{
-		Records: projectTaskResponses(views),
-		Total:   len(views),
-	})
-}
-
-// requirementProgress 处理 GET /api/v1/requirements/{requirementID}/progress。
-//
-// 只读：进度只来源于持久化的任务状态，不使用时间戳或模型输出推断。
-func (h *projectExecutionHandler) requirementProgress(w http.ResponseWriter, r *http.Request) {
-	if h.requirements == nil {
-		// 需求进度依赖需求查询能力：缺失时按服务不可用返回，而不是伪造空进度。
-		writeError(w, r, h.logger, http.StatusServiceUnavailable, CodeInternal, "需求服务未初始化")
-		return
-	}
-	requirementID := pathID(r, paramRequirementID)
-	progress, err := h.requirements.Progress(r.Context(), requirementID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, requirementProgressResponse(progress))
-}
-
-// writeServiceError 把项目执行服务错误映射为统一错误响应。
-func (h *projectExecutionHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrProjectExecutionInvalidInput),
-		errors.Is(err, app.ErrRequirementInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrProjectExecutionNotFound),
-		errors.Is(err, app.ErrRequirementNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrProjectExecutionBusy),
-		errors.Is(err, app.ErrProjectExecutionNotRunning),
-		errors.Is(err, app.ErrProjectExecutionNoTasks),
-		errors.Is(err, app.ErrRequirementStateConflict),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrProjectExecutionBlocked),
-		errors.Is(err, app.ErrProjectExecutionPrerequisite),
-		errors.Is(err, app.ErrRequirementPrerequisite),
-		errors.Is(err, domain.ErrValidationPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	case errors.Is(err, app.ErrProjectExecutionUnavailable):
-		// 调度器未装配：取得执行权也没有领取者，按服务不可用返回。
-		status = http.StatusServiceUnavailable
-		code = CodeInternal
-	case errors.Is(err, storage.ErrInvalidData):
-		// 存储层拒绝写入不是参数问题：它是持久化失败，必须如实返回 500。
-		status = http.StatusInternalServerError
-		code = CodeExecutionNotPersisted
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError && code == CodeInternal {
-		h.logger.ErrorContext(r.Context(), "项目执行接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }
 
 // projectExecutionResponse 把应用层结果转换为对外响应。

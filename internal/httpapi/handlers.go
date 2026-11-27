@@ -52,6 +52,24 @@ type Handlers struct {
 	History *HistoryHandler
 	// ExecutionRecord 处理执行记录的只读查询。
 	ExecutionRecord *ExecutionRecordHandler
+	// EnvironmentQuery 处理环境与版本元数据的只读查询。
+	EnvironmentQuery *EnvironmentQueryHandler
+	// EnvironmentWrite 处理环境初始化、版本追加与远程内容读取。
+	EnvironmentWrite *EnvironmentWriteHandler
+	// EnvironmentBuild 处理后台环境构建受理。
+	EnvironmentBuild *EnvironmentBuildHandler
+	// PlanningSession 处理规划会话业务。
+	PlanningSession *PlanningSessionHandler
+	// PlanningAnalysis 处理两阶段分析的显式触发与重试。
+	PlanningAnalysis *PlanningAnalysisHandler
+	// PlanningRuntime 处理规划运行时现场核验与准备/释放。
+	PlanningRuntime *PlanningRuntimeHandler
+	// Requirement 处理方案确认与正式需求查询、删除。
+	Requirement *RequirementHandler
+	// ProjectExecution 处理项目执行动作与只读投影。
+	ProjectExecution *ProjectExecutionHandler
+	// RequirementProgress 处理需求进度只读查询。
+	RequirementProgress *RequirementProgressHandler
 }
 
 // NewHandlers 构造类型化 Handler 集合。
@@ -82,5 +100,20 @@ func NewHandlers(deps Deps) Handlers {
 		Overview:          &OverviewHandler{overview: deps.Overview},
 		History:           &HistoryHandler{history: deps.History},
 		ExecutionRecord:   &ExecutionRecordHandler{records: deps.ExecutionRecords},
+		EnvironmentQuery: &EnvironmentQueryHandler{
+			queries: deps.Environments,
+			builds:  deps.EnvironmentBuilds,
+		},
+		EnvironmentWrite: &EnvironmentWriteHandler{writer: deps.EnvironmentWrites},
+		EnvironmentBuild: &EnvironmentBuildHandler{
+			writer: deps.EnvironmentWrites,
+			builds: deps.EnvironmentBuilds,
+		},
+		PlanningSession:     &PlanningSessionHandler{sessions: deps.PlanningSessions},
+		PlanningAnalysis:    &PlanningAnalysisHandler{sessions: deps.PlanningSessions, analysis: deps.PlanningAnalysis},
+		PlanningRuntime:     &PlanningRuntimeHandler{sessions: deps.PlanningSessions, runtime: deps.PlanningRuntime},
+		Requirement:         &RequirementHandler{service: deps.Requirement},
+		ProjectExecution:    &ProjectExecutionHandler{execution: deps.ProjectExecution},
+		RequirementProgress: &RequirementProgressHandler{requirements: deps.Requirement},
 	}
 }

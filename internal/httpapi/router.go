@@ -122,78 +122,42 @@ type Deps struct {
 	ProjectExecution *app.ProjectExecutionService
 	// Logger 是日志器，为空时使用 slog.Default。
 	Logger *slog.Logger
-	// MountRoutes 在 API 路由表建立后把生成的路由挂到同一个 ServeMux 上。
+	// MountRoutes 把生成的路由挂到 API 的 ServeMux 上。
 	//
 	// 它由 internal/httpserver 注入：生成的注册代码引用 Handler，而 Handler 只依赖
-	// packages/sdk-go/apikit，不能反向引用生成包。为空表示本次没有生成路由，只有手写
-	// 路由表生效；404、405 与请求标识在两套路由之间只有一份实现。
+	// packages/sdk-go/apikit，不能反向引用生成包。为空表示本次没有生成路由，此时除
+	// 404 兜底与请求标识之外没有任何业务接口可用。
 	MountRoutes func(mux *http.ServeMux)
 }
 
 // NewHandler 构造挂在根路径上的 API 处理器。
 //
 // 未注册的 /api 路径（含 /api 本身）一律返回统一 JSON 404 或 405，不会落到前端的
-// SPA 回退上；/api 保留路径空间的判定由 IsAPIPath 负责。
+// SPA 回退上；/api 保留路径空间的判定由 IsAPIPath 负责。全部业务路由都由生成注册承担，
+// 这里只保留 404 兜底与请求标识。
 func NewHandler(deps Deps) http.Handler {
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	router := &router{
-		environments: newEnvironmentHandler(
-			deps.Environments,
-			deps.EnvironmentWrites,
-			deps.EnvironmentBuilds,
-			logger,
-		),
-
-		planning: newPlanningHandler(
-			deps.PlanningSessions,
-			deps.PlanningRuntime,
-			deps.PlanningAnalysis,
-			logger,
-		),
-		requirement: newRequirementHandler(deps.Requirement, logger),
-		projectExecution: newProjectExecutionHandler(
-			deps.ProjectExecution,
-			deps.Requirement,
-			logger,
-		),
-		logger: logger,
-	}
-	mux := router.newMux()
+	mux := http.NewServeMux()
+	// 生成的路由注册与 404 兜底共用同一个 ServeMux：404、405、请求标识与前置检查顺序
+	// 在两套入口之间只有一份实现。
 	if deps.MountRoutes != nil {
 		deps.MountRoutes(mux)
 	}
+	for _, pattern := range []string{APIRoot, APIRoot + "/", "/"} {
+		mux.HandleFunc(pattern, notFoundHandler(logger))
+	}
 	return withRequestID(mux)
-}
-
-// router 持有 API 处理器。
-//
-// 每个字段都是一个已经装配好的处理器：服务依赖缺失的判定发生在路由前置检查里，
-// 处理器本身不再承担"服务是否可用"的分发职责。
-type router struct {
-	// environments 处理环境查询与写路径；服务未初始化时接口返回 503。
-	environments *environmentHandler
-	// planning 处理规划会话诊断与规划运行时核验/准备/释放，缺失依赖时接口返回 503。
-	//
-	// 它只做协议转换：会话读取、现场核验与运行时动作全部由生产 app 服务执行。
-	planning *planningHandler
-	// requirement 处理方案确认与正式需求查询，缺失依赖时接口返回 503。
-	//
-	// 确认接口挂在规划的会话路径下：它操作的对象是某个规划会话采纳的方案版本。
-	requirement *requirementHandler
-	// projectExecution 处理项目执行动作、项目状态与需求进度，缺失依赖时接口返回 503。
-	//
-	// 它只做协议转换与错误映射：执行权、项目内顺序与进度聚合全部由 domain / app 决定。
-	projectExecution *projectExecutionHandler
-	logger           *slog.Logger
 }
 
 // notFoundHandler 返回统一格式的 404。
 //
 // 它同时兜住 /api、/api/ 与其余未注册路径：未知 API 请求只得到 JSON 错误，
 // 不会落到前端的 SPA 回退上。
-func (rt *router) notFoundHandler(w http.ResponseWriter, r *http.Request) {
-	writeError(w, r, rt.logger, http.StatusNotFound, CodeNotFound, "接口不存在: "+r.URL.Path)
+func notFoundHandler(logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, r, logger, http.StatusNotFound, CodeNotFound, "接口不存在: "+r.URL.Path)
+	}
 }

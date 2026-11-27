@@ -32,13 +32,18 @@ func IsAPIPath(path string) bool {
 
 // Availability 描述一条路由的依赖可用性。
 //
-// 语义与旧路由表的前置检查一致：不可用时无论请求方法是什么都先返回 503，且文案由接口
-// 自己给出（不同接口的缺失依赖说明不同）。
+// 不可用时无论请求方法是什么都先返回 503，且文案由接口自己给出（不同接口的缺失依赖
+// 说明不同）；错误码默认为 internal_error，接口可以声明专用取值。
 type Availability struct {
 	// Available 为 true 表示依赖齐备，可以进入后续检查。
 	Available bool
 	// Message 是依赖缺失时返回给调用方的说明。
 	Message string
+	// Code 是依赖缺失时使用的错误代码，为空表示 internal_error。
+	//
+	// 只有接口在依赖缺失时对外声明了专用错误码（例如环境管理能力不可用）才需要填写：
+	// 错误码仍由运行时统一写出，Handler 不能自行选择状态码。
+	Code string
 }
 
 // Available 返回依赖齐备的可用性。
@@ -49,6 +54,13 @@ func Available() Availability {
 // Unavailable 返回依赖缺失的可用性。
 func Unavailable(message string) Availability {
 	return Availability{Message: message}
+}
+
+// UnavailableWithCode 返回带专用错误码的依赖缺失可用性。
+//
+// code 为空时等价于 Unavailable：缺失依赖仍按 internal_error 报告。
+func UnavailableWithCode(code string, message string) Availability {
+	return Availability{Message: message, Code: code}
 }
 
 // Input 是通过前置检查的请求输入。
@@ -116,7 +128,7 @@ func (s RouteSpec) ID() string {
 
 // methodOrder 是方法在 Allow 头与 405 文案中的固定顺序。
 //
-// 顺序与既有手写路由表逐一核对过（GET、POST、PATCH、PUT、DELETE），HEAD 不单独注册，
+// 顺序与既有接口契约逐一核对过（GET、POST、PATCH、PUT、DELETE），HEAD 不单独注册，
 // 由 GET 派生后紧跟 GET 出现。
 var methodOrder = []string{
 	http.MethodGet,
@@ -270,9 +282,13 @@ func precheck(
 	logger *slog.Logger,
 ) (*Input, bool) {
 	if !group.availability.Available {
+		code := group.availability.Code
+		if code == "" {
+			code = CodeInternal
+		}
 		WriteError(w, r, logger, Mapping{
 			Status:  http.StatusServiceUnavailable,
-			Code:    CodeInternal,
+			Code:    code,
 			Message: group.availability.Message,
 		})
 		return nil, false
@@ -280,7 +296,7 @@ func precheck(
 	values := make(map[string]string, len(group.pathParams))
 	for _, name := range group.pathParams {
 		// 路径取值先去掉首尾空白；空白或解码后含 / 的取值不能作为标识交给业务层，
-		// 一律按接口不存在处理（与旧 pathIDGuard 一致）。
+		// 一律按接口不存在处理。
 		raw := strings.TrimSpace(r.PathValue(name))
 		if raw == "" || strings.Contains(raw, "/") {
 			WriteAPINotFound(w, r, logger)
@@ -288,7 +304,8 @@ func precheck(
 		}
 		values[name] = raw
 	}
-	// 段值校验（环境类型 / 名称 / 版本号 → 400）在该批接口迁入时插在这里。
+	// 段值校验（环境类型 / 名称 / 版本号 → 400）留在 Handler：它属于接口语义，由
+	// apikit.InvalidRequest 给出固定 400 + invalid_request，适配层只判定"能否作为标识"。
 	return &Input{request: r, path: values}, true
 }
 
