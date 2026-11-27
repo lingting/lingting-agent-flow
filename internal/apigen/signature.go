@@ -19,6 +19,8 @@ var markerParamSources = map[string]apikit.ParamSource{
 
 // markerResponseStatuses 是响应标记类型名到状态语义的映射。
 var markerResponseStatuses = map[string]apikit.ResponseStatus{
+	// Success 是固定 200 的成功响应：与 Status 的 200/202 双状态语义区分开。
+	"Success":  apikit.StatusOK,
 	"Status":   apikit.StatusDual,
 	"Created":  apikit.StatusCreated,
 	"Accepted": apikit.StatusAccepted,

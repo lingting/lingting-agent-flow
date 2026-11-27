@@ -1,10 +1,7 @@
 package httpapi
 
 import (
-	"net/http"
 	"time"
-
-	"github.com/lingting/agentflow/internal/app"
 )
 
 // 执行周期路径段。
@@ -34,44 +31,6 @@ type OpenRepairCycleResponse struct {
 	// 开启新周期，调用方可以据此核验。
 	PreviousConsumed int       `json:"previous_consumed"`
 	OpenedAt         time.Time `json:"opened_at"`
-}
-
-// serveOpenRepairCycle 处理
-// POST /api/v1/tasks/{taskID}/steps/{stepID}/open-repair-cycle。
-//
-// 该入口只登记预算作用域，不启动任何 Agent 调用：开启成功后仍需通过
-// execute-and-validate 执行。这样"重置预算"与"执行"是两个可审计的独立动作。
-func (h *stepExecutionHandler) serveOpenRepairCycle(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	if h.workflow == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"步骤开发—验证闭环服务未初始化",
-		)
-		return
-	}
-	result, err := h.workflow.OpenRepairCycle(r.Context(), app.OpenRepairCycleRequest{
-		TaskID: taskID,
-		StepID: stepID,
-	})
-	if err != nil {
-		h.writeWorkflowError(w, r, app.ExecuteAndValidateResult{}, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, OpenRepairCycleResponse{
-		TaskID:           result.TaskID.String(),
-		StepID:           result.StepID.String(),
-		CycleID:          result.CycleID.String(),
-		CycleSequence:    result.CycleSequence,
-		MaxAttempts:      result.MaxAttempts,
-		PreviousConsumed: result.PreviousConsumed,
-		OpenedAt:         result.OpenedAt,
-	})
 }
 
 // RepairCycleEligibilityResponse 是"能否开启新的执行周期"的只读结论。
@@ -109,53 +68,4 @@ type RepairCycleEligibilityResponse struct {
 	RemainingAttempts int `json:"remaining_attempts"`
 	// Attempts 是该步骤的历史尝试总数。
 	Attempts int `json:"attempts"`
-}
-
-// serveRepairCycleEligibility 处理
-// GET /api/v1/tasks/{taskID}/steps/{stepID}/repair-cycle-eligibility。
-//
-// 只读：不登记周期、不结束周期、不写事件、不改任务或步骤状态、不取任务执行权、
-// 不启动 Agent，也不产生任何远程副作用。写操作仍然只有 open-repair-cycle。
-func (h *stepExecutionHandler) serveRepairCycleEligibility(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	if h.workflow == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"步骤开发—验证闭环服务未初始化",
-		)
-		return
-	}
-	result, err := h.workflow.RepairCycleEligibility(r.Context(), app.RepairCycleEligibilityRequest{
-		TaskID: taskID,
-		StepID: stepID,
-	})
-	if err != nil {
-		// 读取失败与内部异常走统一错误映射：资格未知不能被读成"不允许开启"。
-		h.writeWorkflowError(w, r, app.ExecuteAndValidateResult{}, err)
-		return
-	}
-	blocking := make([]string, 0, len(result.Blocking))
-	for _, blocker := range result.Blocking {
-		blocking = append(blocking, string(blocker))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, RepairCycleEligibilityResponse{
-		TaskID:            result.TaskID.String(),
-		StepID:            result.StepID.String(),
-		TaskStatus:        string(result.TaskStatus),
-		StepStatus:        string(result.StepStatus),
-		CanOpenCycle:      result.CanOpenCycle,
-		Blocking:          blocking,
-		Summary:           result.Summary,
-		ActiveCycle:       result.ActiveCycle,
-		CycleSequence:     result.CycleSequence,
-		MaxAttempts:       result.MaxAttempts,
-		ConsumedAttempts:  result.ConsumedAttempts,
-		RemainingAttempts: result.RemainingAttempts,
-		Attempts:          result.Attempts,
-	})
 }

@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"errors"
-	"net/http"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
@@ -65,40 +64,6 @@ type ExecuteStepsStepResponse struct {
 	Finalized  bool      `json:"finalized"`
 	StartedAt  time.Time `json:"started_at,omitempty"`
 	FinishedAt time.Time `json:"finished_at,omitempty"`
-}
-
-// serveSteps 处理 POST /api/v1/tasks/{taskID}/execute-steps。
-//
-// 该入口是同步的：只有已执行的步骤全部进入终态后才写出响应。执行本身已经由服务层
-// 持久化，因此即使响应写入失败，执行记录与状态也不会丢失。
-func (h *stepExecutionHandler) serveSteps(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	if h.executor == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"步骤执行服务未初始化",
-		)
-		return
-	}
-	var body ExecuteStepsRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest(taskID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	result, err := h.executor.ExecuteSteps(r.Context(), request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, executeStepsResponse(result))
 }
 
 // toAppRequest 把请求体转换为应用层请求。

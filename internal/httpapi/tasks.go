@@ -1,19 +1,16 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 任务管理接口路径。
@@ -124,173 +121,6 @@ type CreateTaskRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
-// taskHandler 处理任务管理接口请求。
-type taskHandler struct {
-	tasks  *app.TaskService
-	logger *slog.Logger
-}
-
-// create 处理 POST /api/v1/tasks。
-func (h *taskHandler) create(w http.ResponseWriter, r *http.Request) {
-	var body CreateTaskRequest
-	if !decodeJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest()
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	task, err := h.tasks.CreateTaskFromAPI(r.Context(), request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	name, description, err := h.taskNameAndDescription(r.Context(), task)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	closeouts, err := h.tasks.TaskCloseoutViews(r.Context(), []domain.Task{task})
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(
-		w,
-		r,
-		h.logger,
-		http.StatusCreated,
-		taskResponseWithCloseout(task, name, description, closeouts[task.ID]),
-	)
-}
-
-// list 处理 GET /api/v1/tasks。
-func (h *taskHandler) list(w http.ResponseWriter, r *http.Request) {
-	request, err := parseTaskPageQuery(r)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	page, err := h.tasks.ListTasksForAPI(r.Context(), request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	responses, err := h.taskResponses(r.Context(), page.Tasks)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, TaskListResponse{
-		Records: responses,
-		Total:   page.Total,
-		Current: request.Current,
-		Size:    request.Size,
-	})
-}
-
-// detail 处理 GET /api/v1/tasks/{taskID}。
-func (h *taskHandler) detail(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	task, err := h.tasks.GetTaskForAPI(r.Context(), taskID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	response, err := h.taskResponseWithDerivedCloseout(r.Context(), task)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
-}
-
-// taskResponseWithDerivedCloseout 读取执行记录后转换单个任务表示。
-func (h *taskHandler) taskResponseWithDerivedCloseout(
-	ctx context.Context,
-	task domain.Task,
-) (TaskResponse, error) {
-	name, description, err := h.taskNameAndDescription(ctx, task)
-	if err != nil {
-		return TaskResponse{}, err
-	}
-	closeouts, err := h.tasks.TaskCloseoutViews(ctx, []domain.Task{task})
-	if err != nil {
-		return TaskResponse{}, err
-	}
-	return taskResponseWithCloseout(task, name, description, closeouts[task.ID]), nil
-}
-
-// cancel 处理 POST /api/v1/tasks/{taskID}/cancel。
-func (h *taskHandler) cancel(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	task, err := h.tasks.CancelTaskForAPI(r.Context(), taskID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	response, err := h.taskResponseWithDerivedCloseout(r.Context(), task)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
-}
-
-// remove 处理 DELETE /api/v1/tasks/{taskID}。
-//
-// 删除是逻辑删除，只标记 deleted_at；成功时返回 204，不返回响应体。
-func (h *taskHandler) remove(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	if err := h.tasks.DeleteTask(r.Context(), taskID); err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// taskNameAndDescription 读取任务对应需求的标题与描述。
-//
-// 名称与描述由需求承载，任务只保存需求标识；读取失败时返回内部错误，
-// 不会用任务标识冒充名称。
-func (h *taskHandler) taskNameAndDescription(
-	ctx context.Context,
-	task domain.Task,
-) (string, string, error) {
-	requirement, err := h.tasks.Requirement(ctx, task.RequirementID)
-	if err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
-			return "", "", errors.Join(app.ErrTaskNotFound, err)
-		}
-		return "", "", err
-	}
-	return requirement.Title, requirement.Description, nil
-}
-
-// taskResponses 批量转换任务表示。
-func (h *taskHandler) taskResponses(
-	ctx context.Context,
-	tasks []domain.Task,
-) ([]TaskResponse, error) {
-	closeouts, err := h.tasks.TaskCloseoutViews(ctx, tasks)
-	if err != nil {
-		return nil, err
-	}
-	responses := make([]TaskResponse, 0, len(tasks))
-	for _, task := range tasks {
-		name, description, err := h.taskNameAndDescription(ctx, task)
-		if err != nil {
-			return nil, err
-		}
-		responses = append(
-			responses,
-			taskResponseWithCloseout(task, name, description, closeouts[task.ID]),
-		)
-	}
-	return responses, nil
-}
-
 // taskResponse 把领域任务转换为对外表示。
 func taskResponse(task domain.Task, name, description string) TaskResponse {
 	return taskResponseWithCloseout(task, name, description, domain.TaskCloseoutUnconfirmed)
@@ -399,58 +229,6 @@ func parseVerificationCommands(raw []string) ([]domain.VerificationCommand, erro
 	return commands, nil
 }
 
-// parseTaskPageQuery 解析列表查询参数。
-//
-// 参数非法时返回参数错误而不是静默回退：调用方需要知道自己写错了。
-func parseTaskPageQuery(r *http.Request) (app.TaskPageRequest, error) {
-	query := r.URL.Query()
-	request := app.TaskPageRequest{
-		Current: 1,
-		Size:    app.DefaultTaskPageSize,
-	}
-	if raw := strings.TrimSpace(query.Get("current")); raw != "" {
-		current, err := strconv.Atoi(raw)
-		if err != nil || current <= 0 {
-			return app.TaskPageRequest{}, errors.Join(
-				app.ErrTaskInvalidInput,
-				errors.New("分页参数 current 必须是大于 0 的整数"),
-			)
-		}
-		request.Current = current
-	}
-	if raw := strings.TrimSpace(query.Get("size")); raw != "" {
-		size, err := strconv.Atoi(raw)
-		if err != nil || size <= 0 {
-			return app.TaskPageRequest{}, errors.Join(
-				app.ErrTaskInvalidInput,
-				errors.New("分页参数 size 必须是大于 0 的整数"),
-			)
-		}
-		request.Size = size
-	}
-	// status 支持重复参数与逗号分隔两种写法。
-	for _, value := range query["status"] {
-		for _, item := range strings.Split(value, ",") {
-			trimmed := strings.TrimSpace(item)
-			if trimmed == "" {
-				continue
-			}
-			request.Statuses = append(request.Statuses, domain.TaskStatus(trimmed))
-		}
-	}
-	return request, nil
-}
-
-// decodeJSONBody 解析请求体 JSON，失败时写出 400 并返回 false。
-func decodeJSONBody(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	target any,
-) bool {
-	return decodeJSONBodyWithLimit(w, r, logger, target, maxTaskRequestBytes)
-}
-
 // decodeJSONBodyWithLimit 解析请求体 JSON，并把请求体大小限制在 limit 字节内。
 //
 // 未知字段一律拒绝：请求体只允许包含调用方确实可以修改的字段。
@@ -485,46 +263,4 @@ func decodeJSONBodyWithLimit(
 		return false
 	}
 	return true
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-//
-// 映射依据错误类别而不是文本，状态码如实反映结果：参数错误 400、资源不存在
-// 404、状态冲突 409、其他为 500。
-func (h *taskHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrTaskInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrTaskNotFound), errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrTaskStateConflict),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "任务接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
-}
-
-// newTaskHandler 构造任务接口处理器。
-//
-// 服务为空时仍然返回处理器：请求会得到 503，而不是 404 或前端页面。
-func newTaskHandler(tasks *app.TaskService, logger *slog.Logger) *taskHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &taskHandler{tasks: tasks, logger: logger}
 }

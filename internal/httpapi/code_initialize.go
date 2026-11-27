@@ -2,14 +2,10 @@ package httpapi
 
 import (
 	"errors"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 代码初始化接口路径。
@@ -76,102 +72,6 @@ type InitializeCodeResponse struct {
 	FinishedAt        time.Time `json:"finished_at"`
 }
 
-// codeInitializeHandler 处理代码初始化请求。
-type codeInitializeHandler struct {
-	service *app.CodeInitializeService
-	logger  *slog.Logger
-}
-
-// newCodeInitializeHandler 构造代码初始化处理器。
-//
-// 服务为空时仍然返回处理器：请求会得到 503，而不是 404 或前端页面。
-func newCodeInitializeHandler(
-	service *app.CodeInitializeService,
-	logger *slog.Logger,
-) *codeInitializeHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &codeInitializeHandler{service: service, logger: logger}
-}
-
-// serve 处理 POST /api/v1/tasks/{taskID}/steps/{stepID}/attempts/{attemptID}/initialize-code。
-//
-// 该入口是同步的：只有容器内 Git 操作结束、初始化记录进入终态后才写出响应。
-// 执行本身已经由服务层持久化，因此即使响应写入失败，记录与事件也不会丢失。
-func (h *codeInitializeHandler) serve(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	attemptID := pathID(r, paramAttemptID)
-	if h.service == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"代码初始化服务未初始化",
-		)
-		return
-	}
-	var body InitializeCodeRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest(taskID, stepID, attemptID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	result, err := h.service.Initialize(r.Context(), request)
-	if err != nil {
-		switch {
-		case errors.Is(err, app.ErrCodeInitFailed):
-			// 执行已经发生但没有成功：返回明确的执行失败，而不是内部错误。
-			writeError(
-				w,
-				r,
-				h.logger,
-				http.StatusInternalServerError,
-				CodeExecutionFailed,
-				initializeFailureMessage(result),
-			)
-		default:
-			h.writeServiceError(w, r, err)
-		}
-		return
-	}
-	response := initializeCodeResponse(result)
-	switch {
-	case !result.Persisted:
-		// 执行事实与持久化完整性必须分开报告：写入失败时不能返回成功。
-		message := "代码初始化已结束，但结果未能完整写入"
-		if len(result.PersistenceErrors) > 0 {
-			message += ": " + strings.Join(result.PersistenceErrors, "；")
-		}
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionNotPersisted,
-			message,
-		)
-		return
-	case !result.Succeeded:
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionFailed,
-			initializeFailureMessage(result),
-		)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
-}
-
 // toAppRequest 把请求体转换为应用层请求。
 func (b InitializeCodeRequest) toAppRequest(
 	taskID, stepID, attemptID string,
@@ -231,42 +131,11 @@ func initializeFailureMessage(result app.CodeInitResult) string {
 	return "代码初始化未成功（" + result.Status.String() + "，阶段 " + stage + "）: " + detail
 }
 
-// writeServiceError 把应用层错误映射为统一错误响应。
-func (h *codeInitializeHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrCodeInitInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrCodeInitNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrCodeInitConflict),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrCodeInitPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	case errors.Is(err, app.ErrCodeInitNotPersisted):
-		status = http.StatusInternalServerError
-		code = CodeExecutionNotPersisted
+// initializeNotPersistedMessage 生成"代码初始化已结束但结果未完整写入"的说明。
+func initializeNotPersistedMessage(result app.CodeInitResult) string {
+	message := "代码初始化已结束，但结果未能完整写入"
+	if len(result.PersistenceErrors) > 0 {
+		message += ": " + strings.Join(result.PersistenceErrors, "；")
 	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError && code == CodeInternal {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "代码初始化接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
+	return message
 }

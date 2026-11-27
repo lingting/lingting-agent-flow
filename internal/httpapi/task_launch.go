@@ -2,14 +2,9 @@ package httpapi
 
 import (
 	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // startSegment 是统一任务启动动作的路径段。
@@ -64,44 +59,6 @@ type StartTaskResponse struct {
 	Failure      string    `json:"failure,omitempty"`
 	StartedAt    time.Time `json:"started_at,omitempty"`
 	FinishedAt   time.Time `json:"finished_at,omitempty"`
-}
-
-// taskLaunchHandler 处理统一任务启动接口。
-type taskLaunchHandler struct {
-	launch *app.TaskLaunchService
-	logger *slog.Logger
-}
-
-// newTaskLaunchHandler 构造统一启动接口处理器。
-//
-// 服务为空时仍返回处理器，接口由路由前置检查统一给出 503。
-func newTaskLaunchHandler(
-	launch *app.TaskLaunchService,
-	logger *slog.Logger,
-) *taskLaunchHandler {
-	return &taskLaunchHandler{launch: launch, logger: logger}
-}
-
-// start 处理一次统一启动请求。
-func (h *taskLaunchHandler) start(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	var body StartTaskRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toLaunchRequest(taskID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	result, err := h.launch.Launch(r.Context(), request)
-	if err != nil {
-		// 失败结果仍携带可用的诊断信息（阶段、真实任务状态、已建容器），但接口必须
-		// 以错误响应结束：未启动工作流时返回 200 会让调用方误以为任务已在执行。
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusAccepted, startTaskResponse(result))
 }
 
 // toLaunchRequest 把请求体转换为应用层请求。
@@ -172,65 +129,4 @@ func startTaskResponse(result app.TaskLaunchResult) StartTaskResponse {
 		response.Run = &run
 	}
 	return response
-}
-
-// writeError 把统一启动服务的错误映射为统一错误响应。
-func (h *taskLaunchHandler) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrTaskLaunchInvalidInput),
-		errors.Is(err, app.ErrWorkflowInvalidInput),
-		errors.Is(err, app.ErrPlanInvalidOutput),
-		errors.Is(err, app.ErrTaskWorkspaceInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrTaskLaunchNotFound),
-		errors.Is(err, app.ErrWorkflowNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrTaskLaunchConflict),
-		errors.Is(err, app.ErrWorkflowConflict),
-		// 工作区初始化结果不确定属于状态冲突：现场存在但无法确认，必须先核验，
-		// 既不是参数错误，也不是"缺东西"的前置条件缺失。
-		errors.Is(err, app.ErrTaskWorkspaceConflict),
-		errors.Is(err, app.ErrTaskWorkspaceUncertain),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrTaskLaunchPrerequisite),
-		errors.Is(err, app.ErrWorkflowPrerequisite),
-		errors.Is(err, app.ErrStepExecutionPrerequisite),
-		errors.Is(err, app.ErrValidationPrerequisite),
-		errors.Is(err, app.ErrTaskWorkspacePrerequisite),
-		errors.Is(err, domain.ErrValidationPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	case errors.Is(err, app.ErrTaskWorkspaceNotPersisted):
-		// 代码获取已经发生但结果没落库：不能报告为成功，也不能当成普通失败。
-		status = http.StatusInternalServerError
-		code = CodeExecutionNotPersisted
-	case errors.Is(err, app.ErrTaskLaunchFailed):
-		// 启动流程已经真实执行但没有成功：这不是参数错误，也不是前置条件缺失。
-		status = http.StatusInternalServerError
-		code = CodeExecutionFailed
-	case errors.Is(err, app.ErrTaskLaunchStopped),
-		errors.Is(err, app.ErrWorkflowStopped):
-		status = http.StatusServiceUnavailable
-		code = CodeInternal
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "任务启动接口处理失败", "error", message)
-		if code == CodeInternal {
-			message = "服务内部错误"
-		}
-	}
-	writeError(w, r, h.logger, status, code, message)
 }

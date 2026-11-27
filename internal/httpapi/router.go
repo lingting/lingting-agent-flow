@@ -140,33 +140,13 @@ func NewHandler(deps Deps) http.Handler {
 		logger = slog.Default()
 	}
 	router := &router{
-		roles:    newRoleHandler(deps.Roles, logger),
-		projects: newProjectHandler(deps.Projects, logger),
 		environments: newEnvironmentHandler(
 			deps.Environments,
 			deps.EnvironmentWrites,
 			deps.EnvironmentBuilds,
 			logger,
 		),
-		tasks: newTaskHandler(deps.Tasks, logger),
-		hosts: newHostHandler(deps.Hosts, logger),
-		stepExec: newStepExecutionHandler(
-			deps.StepExecutor,
-			deps.StepWorkflow,
-			logger,
-		),
-		workflow:     newWorkflowHandler(deps.Workflow, logger),
-		validation:   newValidationHandler(deps.Validation, logger),
-		codeInit:     newCodeInitializeHandler(deps.CodeInitialize, logger),
-		taskLaunch:   newTaskLaunchHandler(deps.TaskLaunch, logger),
-		codeRecovery: newCodeRecoveryHandler(deps.Containers, deps.ResumeEligibility, logger),
-		codeSaves:    newCodeSaveListHandler(deps.CodeSaveQueries, logger),
-		taskRetry:    newTaskRetryHandler(deps.TaskRetry, logger),
-		taskContainers: &containerHandler{
-			service: deps.TaskContainers,
-			logger:  logger,
-		},
-		history: newHistoryHandler(deps.History, logger),
+
 		planning: newPlanningHandler(
 			deps.PlanningSessions,
 			deps.PlanningRuntime,
@@ -193,33 +173,8 @@ func NewHandler(deps Deps) http.Handler {
 // 每个字段都是一个已经装配好的处理器：服务依赖缺失的判定发生在路由前置检查里，
 // 处理器本身不再承担"服务是否可用"的分发职责。
 type router struct {
-	// roles 处理角色配置的查询与更新；服务未初始化时接口返回 503。
-	roles *RoleHandler
-	// projects 处理项目管理接口；服务未初始化时接口返回 503。
-	projects *projectHandler
-	tasks    *taskHandler
-	hosts    *hostHandler
 	// environments 处理环境查询与写路径；服务未初始化时接口返回 503。
 	environments *environmentHandler
-	stepExec     *stepExecutionHandler
-	// workflow 处理任务级工作流与计划生成，缺失依赖时接口返回 503。
-	workflow   *workflowHandler
-	validation *validationHandler
-	codeInit   *codeInitializeHandler
-	// taskLaunch 处理统一任务启动，缺失依赖时接口返回 503。
-	taskLaunch *taskLaunchHandler
-	// codeRecovery 处理代码保存核验与续跑资格，缺失依赖时接口返回 503。
-	codeRecovery *codeRecoveryHandler
-	// codeSaves 处理代码保存记录只读列表，为空时列表接口返回服务不可用。
-	//
-	// 它与 codeRecovery 分开持有：列表查询只依赖存储，不要求 SSH / Docker。
-	codeSaves *codeSaveListHandler
-	// taskRetry 处理任务显式重试与重试资格，为空时接口返回服务不可用。
-	taskRetry *taskRetryHandler
-	// taskContainers 处理任务容器的查询与显式处置，为空时接口返回服务不可用。
-	taskContainers *containerHandler
-	// history 处理修复周期历史的只读查询；事件时间线已迁入类型化路由。
-	history *historyHandler
 	// planning 处理规划会话诊断与规划运行时核验/准备/释放，缺失依赖时接口返回 503。
 	//
 	// 它只做协议转换：会话读取、现场核验与运行时动作全部由生产 app 服务执行。

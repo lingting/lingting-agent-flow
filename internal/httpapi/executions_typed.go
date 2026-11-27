@@ -55,20 +55,20 @@ func (h *ExecutionRecordHandler) ListSteps(
 	ctx context.Context,
 	taskID apikit.Path[string],
 	query apikit.Query[ExecutionPageQuery],
-) (apikit.Status[StepListResponse], error) {
+) (apikit.Success[StepListResponse], error) {
 	request, err := pageRequest(query.Value())
 	if err != nil {
-		return apikit.Status[StepListResponse]{}, err
+		return apikit.Success[StepListResponse]{}, err
 	}
 	page, err := h.records.ListSteps(ctx, taskID.Value(), request)
 	if err != nil {
-		return apikit.Status[StepListResponse]{}, err
+		return apikit.Success[StepListResponse]{}, err
 	}
 	records := make([]StepResponse, 0, len(page.Steps))
 	for _, step := range page.Steps {
 		records = append(records, stepResponse(step))
 	}
-	return apikit.OK(StepListResponse{
+	return apikit.NewSuccess(StepListResponse{
 		Records: records,
 		Total:   page.Total,
 		Current: request.Current,
@@ -84,20 +84,20 @@ func (h *ExecutionRecordHandler) ListAttempts(
 	taskID apikit.Path[string],
 	stepID apikit.Path[string],
 	query apikit.Query[ExecutionPageQuery],
-) (apikit.Status[AttemptListResponse], error) {
+) (apikit.Success[AttemptListResponse], error) {
 	request, err := pageRequest(query.Value())
 	if err != nil {
-		return apikit.Status[AttemptListResponse]{}, err
+		return apikit.Success[AttemptListResponse]{}, err
 	}
 	page, err := h.records.ListAttempts(ctx, taskID.Value(), stepID.Value(), request)
 	if err != nil {
-		return apikit.Status[AttemptListResponse]{}, err
+		return apikit.Success[AttemptListResponse]{}, err
 	}
 	records := make([]AttemptResponse, 0, len(page.Attempts))
 	for _, attempt := range page.Attempts {
 		records = append(records, attemptResponse(attempt))
 	}
-	return apikit.OK(AttemptListResponse{
+	return apikit.NewSuccess(AttemptListResponse{
 		Records: records,
 		Total:   page.Total,
 		Current: request.Current,
@@ -114,10 +114,10 @@ func (h *ExecutionRecordHandler) ListSessions(
 	stepID apikit.Path[string],
 	attemptID apikit.Path[string],
 	query apikit.Query[ExecutionPageQuery],
-) (apikit.Status[SessionListResponse], error) {
+) (apikit.Success[SessionListResponse], error) {
 	request, err := pageRequest(query.Value())
 	if err != nil {
-		return apikit.Status[SessionListResponse]{}, err
+		return apikit.Success[SessionListResponse]{}, err
 	}
 	page, err := h.records.ListSessions(
 		ctx,
@@ -127,13 +127,13 @@ func (h *ExecutionRecordHandler) ListSessions(
 		request,
 	)
 	if err != nil {
-		return apikit.Status[SessionListResponse]{}, err
+		return apikit.Success[SessionListResponse]{}, err
 	}
 	records := make([]SessionResponse, 0, len(page.Sessions))
 	for _, session := range page.Sessions {
 		records = append(records, sessionResponse(session))
 	}
-	return apikit.OK(SessionListResponse{
+	return apikit.NewSuccess(SessionListResponse{
 		Records: records,
 		Total:   page.Total,
 		Current: request.Current,
@@ -148,12 +148,12 @@ func (h *ExecutionRecordHandler) GetSession(
 	ctx context.Context,
 	taskID apikit.Path[string],
 	sessionID apikit.Path[string],
-) (apikit.Status[SessionResponse], error) {
+) (apikit.Success[SessionResponse], error) {
 	session, err := h.records.GetSession(ctx, taskID.Value(), sessionID.Value())
 	if err != nil {
-		return apikit.Status[SessionResponse]{}, err
+		return apikit.Success[SessionResponse]{}, err
 	}
-	return apikit.OK(sessionResponse(session)), nil
+	return apikit.NewSuccess(sessionResponse(session)), nil
 }
 
 // ListValidations 处理步骤下的验证历史。
@@ -166,10 +166,10 @@ func (h *ExecutionRecordHandler) ListValidations(
 	ctx context.Context,
 	taskID apikit.Path[string],
 	stepID apikit.Path[string],
-) (apikit.Status[ValidationHistoryResponse], error) {
+) (apikit.Success[ValidationHistoryResponse], error) {
 	history, err := h.records.ListValidations(ctx, taskID.Value(), stepID.Value())
 	if err != nil {
-		return apikit.Status[ValidationHistoryResponse]{}, err
+		return apikit.Success[ValidationHistoryResponse]{}, err
 	}
 	response := ValidationHistoryResponse{
 		StepID:  history.StepID.String(),
@@ -184,7 +184,7 @@ func (h *ExecutionRecordHandler) ListValidations(
 		latest := response.Records[len(response.Records)-1]
 		response.Latest = &latest
 	}
-	return apikit.OK(response), nil
+	return apikit.NewSuccess(response), nil
 }
 
 // GetValidationFeedback 处理验证失败反馈查询。
@@ -198,7 +198,7 @@ func (h *ExecutionRecordHandler) GetValidationFeedback(
 	taskID apikit.Path[string],
 	stepID apikit.Path[string],
 	runID apikit.Path[string],
-) (apikit.Status[ValidationFailureFeedbackResponse], error) {
+) (apikit.Success[ValidationFailureFeedbackResponse], error) {
 	feedback, err := h.records.GetValidationFailureFeedback(
 		ctx,
 		taskID.Value(),
@@ -206,9 +206,9 @@ func (h *ExecutionRecordHandler) GetValidationFeedback(
 		runID.Value(),
 	)
 	if err != nil {
-		return apikit.Status[ValidationFailureFeedbackResponse]{}, err
+		return apikit.Success[ValidationFailureFeedbackResponse]{}, err
 	}
-	return apikit.OK(validationFailureFeedbackResponse(feedback)), nil
+	return apikit.NewSuccess(validationFailureFeedbackResponse(feedback)), nil
 }
 
 // Availability 报告执行记录接口的依赖可用性。

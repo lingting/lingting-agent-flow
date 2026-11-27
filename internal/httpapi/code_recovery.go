@@ -1,13 +1,8 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 代码保存核验与续跑资格的路径段。
@@ -92,95 +87,12 @@ type ResumeEligibilityCodeSave struct {
 	Summary        string `json:"summary"`
 }
 
-// codeRecoveryHandler 处理代码保存核验与续跑资格查询。
-type codeRecoveryHandler struct {
-	containers  *app.ContainerService
-	eligibility *app.ResumeEligibilityService
-	logger      *slog.Logger
-}
-
-// newCodeRecoveryHandler 构造处理器。
-//
-// 两个能力各自独立装配：核验与续跑资格分别返回"核验服务未初始化"与"续跑资格
-// 服务未初始化"，只有两者都缺失时才由路由前置检查统一返回 503。
-func newCodeRecoveryHandler(
-	containers *app.ContainerService,
-	eligibility *app.ResumeEligibilityService,
-	logger *slog.Logger,
-) *codeRecoveryHandler {
-	return &codeRecoveryHandler{
-		containers:  containers,
-		eligibility: eligibility,
-		logger:      logger,
-	}
-}
-
-// verify 处理 POST /api/v1/tasks/{taskID}/code-saves/{recordID}/verify-code-save。
-//
-// 该入口与 CLI 的 `agentflow code verify` 语义完全一致：只读核验、幂等、不改状态机。
-// 它不提交、不推送、不合并，也不删除或接管容器。
-func (h *codeRecoveryHandler) verify(w http.ResponseWriter, r *http.Request) {
-	if h.containers == nil {
-		writeError(w, r, h.logger, http.StatusServiceUnavailable, CodeInternal,
-			"代码保存核验服务未初始化")
-		return
-	}
-	recordID := pathID(r, paramRecordID)
-	var body CodeSaveVerifyRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	result, err := h.containers.VerifyCodeSave(r.Context(), app.CodeSaveVerifyRequest{
-		RecordID:    recordID,
-		ContainerID: body.ContainerID,
-		WorkDir:     body.WorkDir,
-	})
-	if err != nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusPreconditionFailed,
-			CodePreconditionFailed,
-			err.Error(),
-		)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, codeSaveVerifyResponse(result))
-}
-
 // CodeSaveVerifyRequest 是核验请求体。
 //
 // 调用方只能覆盖容器与工作区路径：记录本身从数据库读取，不能由请求指定"已核验事实"。
 type CodeSaveVerifyRequest struct {
 	ContainerID string `json:"container_id"`
 	WorkDir     string `json:"work_dir"`
-}
-
-// serveEligibility 处理 GET /api/v1/tasks/{taskID}/resume-eligibility。
-func (h *codeRecoveryHandler) serveEligibility(w http.ResponseWriter, r *http.Request) {
-	if h.eligibility == nil {
-		writeError(w, r, h.logger, http.StatusServiceUnavailable, CodeInternal,
-			"续跑资格服务未初始化")
-		return
-	}
-	taskID := pathID(r, paramTaskID)
-	result, err := h.eligibility.Get(r.Context(), taskID)
-	if err != nil {
-		status := http.StatusInternalServerError
-		code := CodeInternal
-		switch {
-		case errors.Is(err, app.ErrWorkflowInvalidInput), errors.Is(err, domain.ErrInvalidValue):
-			status = http.StatusBadRequest
-			code = CodeInvalidRequest
-		case errors.Is(err, app.ErrWorkflowNotFound), errors.Is(err, storage.ErrNotFound):
-			status = http.StatusNotFound
-			code = CodeNotFound
-		}
-		writeError(w, r, h.logger, status, code, err.Error())
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, resumeEligibilityResponse(result))
 }
 
 // codeSaveVerifyResponse 把核验结果转换为对外表示。

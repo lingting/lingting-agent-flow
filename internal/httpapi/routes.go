@@ -48,20 +48,15 @@ const (
 // 组合出的模式与接口路径一一对应：动态段一律使用通配符表达，不再依赖字符串前缀与
 // 段数判断来识别路径形状。
 const (
-	matchTasks          = PathTasks
-	matchTask           = matchTasks + "/" + matchTaskID
-	matchTaskSteps      = matchTask + "/" + stepsSegment
-	matchStep           = matchTaskSteps + "/" + matchStepID
-	matchStepAttempts   = matchStep + "/" + attemptsSegment
-	matchAttempt        = matchStepAttempts + "/" + matchAttemptID
-	matchTaskContainers = matchTask + "/" + containersSegment
+	matchTasks     = PathTasks
+	matchTask      = matchTasks + "/" + matchTaskID
+	matchTaskSteps = matchTask + "/" + stepsSegment
+	matchStep      = matchTaskSteps + "/" + matchStepID
 
-	matchRoles    = PathRoles
-	matchRole     = matchRoles + "/" + matchRoleID
 	matchProjects = PathProjects
 	matchProject  = matchProjects + "/" + matchProjectID
-	matchHosts    = PathHosts
-	matchHost     = matchHosts + "/" + matchHostID
+
+	matchHosts = PathHosts
 
 	matchEnvironments        = PathEnvironments
 	matchEnvironment         = matchEnvironments + "/" + matchEnvType + "/" + matchEnvName
@@ -130,31 +125,7 @@ type apiRoute struct {
 func (rt *router) routes() []apiRoute {
 	// 服务依赖缺失时的前置检查：这些接口在服务未装配时任何方法都返回 503，
 	// 与"未知方法先返回 405"的接口不同，因此必须保留各自原有顺序。
-	taskService := rt.availabilityGuard(rt.tasks.tasks != nil, "任务服务未初始化")
-	projectService := rt.availabilityGuard(rt.projects.projects != nil, "项目服务未初始化")
-	roleService := rt.availabilityGuard(rt.roles.roles != nil, "角色服务未初始化")
-	hostService := rt.availabilityGuard(rt.hosts.hosts != nil, "执行节点服务未初始化")
-	historyService := rt.availabilityGuard(rt.history.history != nil, "历史查询服务未初始化")
-	codeSaveService := rt.availabilityGuard(
-		rt.codeSaves.queries != nil,
-		"代码保存记录查询服务未初始化",
-	)
-	codeRecoveryService := rt.availabilityGuard(
-		rt.codeRecovery.containers != nil || rt.codeRecovery.eligibility != nil,
-		"代码保存恢复服务未初始化",
-	)
-	launchService := rt.availabilityGuard(
-		rt.taskLaunch.launch != nil,
-		"任务启动服务未初始化",
-	)
-	retryService := rt.availabilityGuard(
-		rt.taskRetry.service != nil,
-		"任务重试服务未初始化",
-	)
-	workflowService := rt.availabilityGuard(
-		rt.workflow.workflow != nil,
-		"工作流编排服务未初始化",
-	)
+
 	planningSessionService := rt.availabilityGuard(
 		rt.planning.sessions != nil,
 		"规划会话服务未初始化",
@@ -181,73 +152,6 @@ func (rt *router) routes() []apiRoute {
 	environmentRef, environmentVersion := rt.environments.guards()
 
 	return []apiRoute{
-
-		// 角色集合：`GET /api/v1/roles` 已迁入类型化路由（生成注册），这里只保留单角色路径。
-		// 单角色：服务未装配时任何方法都返回 503；集合固定为四个，不提供新增与删除。
-		{
-			pattern: matchRole,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.roles.detail},
-				{method: http.MethodPut, handler: rt.roles.update},
-			},
-			guard:            guardFor(roleService, rt.pathIDGuard(paramRoleID)),
-			allow:            "GET, HEAD, PUT",
-			methodNotAllowed: "该接口只支持 GET 与 PUT 请求",
-		},
-
-		// 项目：集合支持列表与创建，单项目支持详情、整体更新与逻辑删除。
-		{
-			pattern: matchProjects,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.projects.list},
-				{method: http.MethodPost, handler: rt.projects.create},
-			},
-			guard:            projectService,
-			allow:            "GET, HEAD, POST",
-			methodNotAllowed: "该接口只支持 GET 与 POST 请求",
-		},
-		{
-			pattern: matchProject,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.projects.detail},
-				{method: http.MethodPut, handler: rt.projects.update},
-				{method: http.MethodDelete, handler: rt.projects.remove},
-			},
-			guard:            guardFor(projectService, rt.pathIDGuard(paramProjectID)),
-			allow:            "GET, HEAD, PUT, DELETE",
-			methodNotAllowed: "该接口只支持 GET、PUT 与 DELETE 请求",
-		},
-
-		// 执行节点：集合支持列表与创建，单节点支持详情、更新、逻辑删除与重新校验。
-		{
-			pattern: matchHosts,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.hosts.list},
-				{method: http.MethodPost, handler: rt.hosts.create},
-			},
-			guard:            hostService,
-			allow:            "GET, HEAD, POST",
-			methodNotAllowed: "该接口只支持 GET 与 POST 请求",
-		},
-		{
-			pattern: matchHost,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.hosts.detail},
-				{method: http.MethodPatch, handler: rt.hosts.update},
-				{method: http.MethodPut, handler: rt.hosts.update},
-				{method: http.MethodDelete, handler: rt.hosts.remove},
-			},
-			guard:            guardFor(hostService, rt.pathIDGuard(paramHostID)),
-			allow:            "GET, HEAD, PATCH, PUT, DELETE",
-			methodNotAllowed: "该接口只支持 GET、PATCH、PUT 与 DELETE 请求",
-		},
-		{
-			pattern:          matchHost + "/" + hostValidateSegment,
-			methods:          post(rt.hosts.validate),
-			guard:            guardFor(hostService, rt.pathIDGuard(paramHostID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
 
 		// 环境：集合路径支持列表，init 初始化工作空间，其余按环境引用与版本号表达。
 		{
@@ -310,202 +214,6 @@ func (rt *router) routes() []apiRoute {
 			guard:            environmentVersion,
 			allow:            "GET, HEAD",
 			methodNotAllowed: "该接口只支持 GET, HEAD 请求",
-		},
-
-		// 任务：集合支持列表与创建，单任务支持详情、逻辑删除与取消。
-		{
-			pattern: matchTasks,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.tasks.list},
-				{method: http.MethodPost, handler: rt.tasks.create},
-			},
-			guard:            taskService,
-			allow:            "GET, HEAD, POST",
-			methodNotAllowed: "该接口只支持 GET 与 POST 请求",
-		},
-		{
-			pattern: matchTask,
-			methods: []apiRouteMethod{
-				{method: http.MethodGet, handler: rt.tasks.detail},
-				{method: http.MethodDelete, handler: rt.tasks.remove},
-			},
-			guard:            guardFor(taskService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD, DELETE",
-			methodNotAllowed: "该接口只支持 GET 与 DELETE 请求",
-		},
-		{
-			pattern:          matchTask + "/" + cancelSegment,
-			methods:          post(rt.tasks.cancel),
-			guard:            guardFor(taskService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-
-		// 统一任务启动、显式重试与续跑资格：各有独立依赖，判定先于任务管理服务。
-		{
-			pattern:          matchTask + "/" + startSegment,
-			methods:          post(rt.taskLaunch.start),
-			guard:            guardFor(launchService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + retrySegment,
-			methods:          post(rt.taskRetry.retry),
-			guard:            guardFor(retryService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + retryEligibilitySegment,
-			methods:          get(rt.taskRetry.eligibility),
-			guard:            guardFor(retryService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-
-		// 代码保存：列表只依赖存储，核验与续跑资格由恢复服务承担。
-		{
-			pattern:          matchTask + "/" + codeSavesSegment,
-			methods:          get(rt.codeSaves.list),
-			guard:            guardFor(codeSaveService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern: matchTask + "/" + codeSavesSegment + "/" + matchRecordID + "/" + codeSaveVerifySegment,
-			methods: post(rt.codeRecovery.verify),
-			guard: guardFor(
-				codeRecoveryService,
-				rt.pathIDGuard(paramTaskID, paramRecordID),
-			),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + resumeEligibilitySegment,
-			methods:          get(rt.codeRecovery.serveEligibility),
-			guard:            guardFor(codeRecoveryService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-
-		// 任务容器：列表只依赖存储，处置要求容器服务存在。
-		{
-			pattern:          matchTaskContainers,
-			methods:          get(rt.taskContainers.list),
-			guard:            rt.pathIDGuard(paramTaskID),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchTaskContainers + "/" + matchContainerID + "/" + containerDeleteSegment,
-			methods:          post(rt.taskContainers.disposalRoute(containerDeleteSegment)),
-			guard:            rt.pathIDGuard(paramTaskID, paramContainerID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTaskContainers + "/" + matchContainerID + "/" + containerDetachSegment,
-			methods:          post(rt.taskContainers.disposalRoute(containerDetachSegment)),
-			guard:            rt.pathIDGuard(paramTaskID, paramContainerID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-
-		// 步骤动作：方法先于服务依赖判定，各自依赖不同服务。
-		{
-			pattern:          matchStep + "/" + executeSegment,
-			methods:          post(rt.stepExec.serve),
-			guard:            rt.pathIDGuard(paramTaskID, paramStepID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + executeStepsSegment,
-			methods:          post(rt.stepExec.serveSteps),
-			guard:            rt.pathIDGuard(paramTaskID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchStep + "/" + executeAndValidateSegment,
-			methods:          post(rt.stepExec.serveExecuteAndValidate),
-			guard:            rt.pathIDGuard(paramTaskID, paramStepID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchStep + "/" + openRepairCycleSegment,
-			methods:          post(rt.stepExec.serveOpenRepairCycle),
-			guard:            rt.pathIDGuard(paramTaskID, paramStepID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchStep + "/" + repairCycleEligibilitySegment,
-			methods:          get(rt.stepExec.serveRepairCycleEligibility),
-			guard:            rt.pathIDGuard(paramTaskID, paramStepID),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchStep + "/" + repairCyclesSegment,
-			methods:          get(rt.history.listRepairCycles),
-			guard:            guardFor(historyService, rt.pathIDGuard(paramTaskID, paramStepID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchAttempt + "/" + validateSegment,
-			methods:          post(rt.validation.serve),
-			guard:            rt.pathIDGuard(paramTaskID, paramStepID, paramAttemptID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchAttempt + "/" + initializeCodeSegment,
-			methods:          post(rt.codeInit.serve),
-			guard:            rt.pathIDGuard(paramTaskID, paramStepID, paramAttemptID),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-
-		// 任务级工作流与计划生成：编排器装配后才能执行。
-		{
-			pattern:          matchTask + "/" + planSegment,
-			methods:          post(rt.workflow.plan),
-			guard:            guardFor(workflowService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + executeWorkflowSegment,
-			methods:          post(rt.workflow.start),
-			guard:            guardFor(workflowService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + cancelWorkflowSegment,
-			methods:          post(rt.workflow.cancel),
-			guard:            guardFor(workflowService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + resumeWorkflowSegment,
-			methods:          post(rt.workflow.resume),
-			guard:            guardFor(workflowService, rt.pathIDGuard(paramTaskID)),
-			allow:            "POST",
-			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-		{
-			pattern:          matchTask + "/" + workflowSegment,
-			methods:          get(rt.workflow.status),
-			guard:            guardFor(workflowService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
 		},
 
 		// 规划会话业务：集合支持按项目列表与创建，单会话提供详情、消息、版本与放弃。

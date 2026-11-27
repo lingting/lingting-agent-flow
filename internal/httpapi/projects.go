@@ -1,15 +1,9 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
-	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
 )
 
@@ -18,11 +12,6 @@ const (
 	// PathProjects 是项目集合路径。
 	PathProjects = APIPrefix + "/projects"
 )
-
-// maxProjectRequestBytes 是项目请求体的最大字节数。
-//
-// 项目字段都是短文本与缓存类型数组，请求体限制防止超大请求占用内存。
-const maxProjectRequestBytes = 16 << 10
 
 // ProjectResponse 是项目的对外表示。
 //
@@ -110,111 +99,6 @@ type UpdateProjectRequest struct {
 	DefaultHostID string `json:"default_host_id"`
 }
 
-// projectHandler 处理项目接口请求。
-type projectHandler struct {
-	projects *app.ProjectService
-	logger   *slog.Logger
-}
-
-// newProjectHandler 构造项目接口处理器。
-func newProjectHandler(projects *app.ProjectService, logger *slog.Logger) *projectHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &projectHandler{projects: projects, logger: logger}
-}
-
-// list 处理 GET /api/v1/projects。
-func (h *projectHandler) list(w http.ResponseWriter, r *http.Request) {
-	projects, err := h.projects.List(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]ProjectResponse, 0, len(projects))
-	for _, project := range projects {
-		records = append(records, projectResponse(project))
-	}
-	writeJSON(
-		w,
-		r,
-		h.logger,
-		http.StatusOK,
-		ProjectListResponse{Records: records, Total: len(records)},
-	)
-}
-
-// detail 处理 GET /api/v1/projects/{projectID}。
-func (h *projectHandler) detail(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	project, err := h.projects.Get(r.Context(), projectID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, projectResponse(project))
-}
-
-// create 处理 POST /api/v1/projects。
-func (h *projectHandler) create(w http.ResponseWriter, r *http.Request) {
-	var body CreateProjectRequest
-	if !decodeProjectJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	project, err := h.projects.Create(r.Context(), app.CreateProjectRequest{
-		ID:                 body.ID,
-		Name:               body.Name,
-		RepositoryURL:      body.RepositoryURL,
-		BaseBranch:         body.BaseBranch,
-		Environment:        body.Environment,
-		EnvironmentVersion: body.EnvironmentVersion,
-		Caches:             body.Caches,
-		WorkDir:            body.WorkDir,
-		DefaultHostID:      body.DefaultHostID,
-	})
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusCreated, projectResponse(project))
-}
-
-// update 处理 PUT /api/v1/projects/{projectID}。
-func (h *projectHandler) update(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	var body UpdateProjectRequest
-	if !decodeProjectJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	project, err := h.projects.Update(r.Context(), projectID, app.UpdateProjectRequest{
-		Name:               body.Name,
-		RepositoryURL:      body.RepositoryURL,
-		BaseBranch:         body.BaseBranch,
-		Environment:        body.Environment,
-		EnvironmentVersion: body.EnvironmentVersion,
-		Caches:             body.Caches,
-		WorkDir:            body.WorkDir,
-		DefaultHostID:      body.DefaultHostID,
-	})
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, projectResponse(project))
-}
-
-// remove 处理 DELETE /api/v1/projects/{projectID}。
-//
-// 删除是逻辑删除；成功时返回 204，不返回响应体。历史任务配置不会因此改变。
-func (h *projectHandler) remove(w http.ResponseWriter, r *http.Request) {
-	projectID := pathID(r, paramProjectID)
-	if err := h.projects.Delete(r.Context(), projectID); err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // projectResponse 把领域项目转换为对外表示。
 func projectResponse(project domain.Project) ProjectResponse {
 	caches := project.Caches
@@ -246,53 +130,4 @@ func optionalTrimmed(value string) *string {
 		return nil
 	}
 	return &trimmed
-}
-
-// writeServiceError 把项目服务错误映射为统一错误响应。
-//
-// 参数错误 400、项目不存在 404、标识冲突 409；其余一律 500，原始原因只写日志。
-func (h *projectHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, app.ErrProjectInvalidInput):
-		writeError(w, r, h.logger, http.StatusBadRequest, CodeInvalidRequest, err.Error())
-	case errors.Is(err, app.ErrProjectNotFound):
-		writeError(w, r, h.logger, http.StatusNotFound, CodeNotFound, err.Error())
-	case errors.Is(err, app.ErrProjectStateConflict):
-		writeError(w, r, h.logger, http.StatusConflict, CodeConflict, err.Error())
-	default:
-		h.logger.ErrorContext(r.Context(), "项目接口处理失败", slog.String("error", err.Error()))
-		writeError(w, r, h.logger, http.StatusInternalServerError, CodeInternal, "服务内部错误")
-	}
-}
-
-// decodeProjectJSONBody 解析项目请求体，失败时写出 400 并返回 false。
-func decodeProjectJSONBody(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	target any,
-) bool {
-	limited := http.MaxBytesReader(w, r.Body, maxProjectRequestBytes)
-	decoder := json.NewDecoder(limited)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		message := "请求体不是合法的 JSON"
-		if errors.Is(err, io.EOF) {
-			message = "请求体不能为空"
-		}
-		writeError(w, r, logger, http.StatusBadRequest, CodeInvalidRequest, message)
-		return false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(
-			w,
-			r,
-			logger,
-			http.StatusBadRequest,
-			CodeInvalidRequest,
-			"请求体只能包含一个 JSON 对象",
-		)
-		return false
-	}
-	return true
 }

@@ -2,14 +2,11 @@ package httpapi
 
 import (
 	"errors"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 验证接口路径。
@@ -131,94 +128,6 @@ type ValidateCheckResultResponse struct {
 	FinishedAt    time.Time `json:"finished_at"`
 }
 
-// validationHandler 处理验证请求。
-type validationHandler struct {
-	service *app.ValidationService
-	logger  *slog.Logger
-}
-
-// newValidationHandler 构造验证处理器。
-//
-// 服务为空时仍然返回处理器：请求会得到 503，而不是 404 或前端页面。
-func newValidationHandler(
-	service *app.ValidationService,
-	logger *slog.Logger,
-) *validationHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &validationHandler{service: service, logger: logger}
-}
-
-// serve 处理 POST /api/v1/tasks/{taskID}/steps/{stepID}/attempts/{attemptID}/validate。
-//
-// 该入口是同步的：只有验证进入终态后才写出响应。验证本身已经由服务层持久化，
-// 因此即使响应写入失败，验证记录与检查结果也不会丢失。
-func (h *validationHandler) serve(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	attemptID := pathID(r, paramAttemptID)
-	if h.service == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"验证服务未初始化",
-		)
-		return
-	}
-	var body ValidateAttemptRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest(taskID, stepID, attemptID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	result, err := h.service.Validate(r.Context(), request)
-	if err != nil {
-		// 验证已经执行但结果未能可靠保存时，仍然返回可诊断的结论摘要：
-		// 调用方需要同时看到"结论是什么"与"它没有被可靠保存"。
-		if errors.Is(err, app.ErrValidationNotPersisted) {
-			h.writeNotPersisted(w, r, result, err)
-			return
-		}
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, validateAttemptResponse(result))
-}
-
-// writeNotPersisted 写出"验证已执行但结果未能可靠保存"的响应。
-func (h *validationHandler) writeNotPersisted(
-	w http.ResponseWriter,
-	r *http.Request,
-	result app.ValidationExecuteResult,
-	err error,
-) {
-	message := "验证已执行，但结果未能可靠写入数据库"
-	if len(result.PersistenceErrors) > 0 {
-		message += ": " + strings.Join(result.PersistenceErrors, "；")
-	}
-	h.logger.ErrorContext(
-		r.Context(),
-		"验证结果未能持久化",
-		slog.String("validation_run_id", result.ValidationRunID.String()),
-		slog.String("error", err.Error()),
-	)
-	writeError(
-		w,
-		r,
-		h.logger,
-		http.StatusInternalServerError,
-		CodeExecutionNotPersisted,
-		message,
-	)
-}
-
 // toAppRequest 把请求体转换为应用层请求。
 func (b ValidateAttemptRequest) toAppRequest(
 	taskID, stepID, attemptID string,
@@ -328,43 +237,4 @@ func validateCheckResultResponse(check domain.ValidationCheckResult) ValidateChe
 		StartedAt:     check.StartedAt,
 		FinishedAt:    check.FinishedAt,
 	}
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-func (h *validationHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrValidationInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrValidationNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrValidationConflict),
-		errors.Is(err, domain.ErrValidationBlocked),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrValidationPrerequisite),
-		errors.Is(err, domain.ErrValidationPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "验证接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }

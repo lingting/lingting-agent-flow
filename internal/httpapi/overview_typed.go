@@ -21,12 +21,12 @@ type OverviewHandler struct {
 // @api GET PathOverviewRequirements
 func (h *OverviewHandler) Requirements(
 	ctx context.Context,
-) (apikit.Status[OverviewStatusCountsResponse], error) {
+) (apikit.Success[OverviewStatusCountsResponse], error) {
 	counts, err := h.overview.RequirementStatusCounts(ctx)
 	if err != nil {
-		return apikit.Status[OverviewStatusCountsResponse]{}, err
+		return apikit.Success[OverviewStatusCountsResponse]{}, err
 	}
-	return apikit.OK(statusCountsResponse(counts)), nil
+	return apikit.NewSuccess(statusCountsResponse(counts)), nil
 }
 
 // Projects 处理项目配置维度计数。
@@ -34,12 +34,12 @@ func (h *OverviewHandler) Requirements(
 // @api GET PathOverviewProjects
 func (h *OverviewHandler) Projects(
 	ctx context.Context,
-) (apikit.Status[OverviewProjectCountsResponse], error) {
+) (apikit.Success[OverviewProjectCountsResponse], error) {
 	counts, err := h.overview.ProjectCounts(ctx)
 	if err != nil {
-		return apikit.Status[OverviewProjectCountsResponse]{}, err
+		return apikit.Success[OverviewProjectCountsResponse]{}, err
 	}
-	return apikit.OK(OverviewProjectCountsResponse{
+	return apikit.NewSuccess(OverviewProjectCountsResponse{
 		Total:           counts.Total,
 		WithDefaultHost: counts.WithDefaultHost,
 		WithCaches:      counts.WithCaches,
@@ -51,12 +51,12 @@ func (h *OverviewHandler) Projects(
 // @api GET PathOverviewTasks
 func (h *OverviewHandler) Tasks(
 	ctx context.Context,
-) (apikit.Status[OverviewStatusCountsResponse], error) {
+) (apikit.Success[OverviewStatusCountsResponse], error) {
 	counts, err := h.overview.TaskStatusCounts(ctx)
 	if err != nil {
-		return apikit.Status[OverviewStatusCountsResponse]{}, err
+		return apikit.Success[OverviewStatusCountsResponse]{}, err
 	}
-	return apikit.OK(statusCountsResponse(counts)), nil
+	return apikit.NewSuccess(statusCountsResponse(counts)), nil
 }
 
 // Hosts 处理执行节点校验状态计数。
@@ -64,12 +64,12 @@ func (h *OverviewHandler) Tasks(
 // @api GET PathOverviewHosts
 func (h *OverviewHandler) Hosts(
 	ctx context.Context,
-) (apikit.Status[OverviewStatusCountsResponse], error) {
+) (apikit.Success[OverviewStatusCountsResponse], error) {
 	counts, err := h.overview.HostValidationStatusCounts(ctx)
 	if err != nil {
-		return apikit.Status[OverviewStatusCountsResponse]{}, err
+		return apikit.Success[OverviewStatusCountsResponse]{}, err
 	}
-	return apikit.OK(statusCountsResponse(counts)), nil
+	return apikit.NewSuccess(statusCountsResponse(counts)), nil
 }
 
 // Availability 报告概览汇总接口的依赖可用性。

@@ -2,6 +2,7 @@ package apikit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -329,18 +330,19 @@ func serveRoute(
 //
 // 映射、内部错误隐藏与载荷写出都在这一处完成：内部错误只记一次日志，底层不再重复
 // 打印；Handler 用 apikit.Fail 附加的执行事实随响应写成 operation_result，Handler
-// 自己不写响应。
+// 自己不写响应。执行结论错误（OutcomeError）不是内部异常，不记日志：它是被如实报告
+// 的业务结论，与旧实现的日志行为一致。
 func writeFailure(w http.ResponseWriter, r *http.Request, opts Options, err error) {
 	logger := opts.logger()
 	mapping := opts.Errors.Map(err)
-	if mapping.Status >= http.StatusInternalServerError {
+	var outcome *OutcomeError
+	if mapping.Status >= http.StatusInternalServerError && !errors.As(err, &outcome) {
 		logger.ErrorContext(r.Context(), "接口处理失败", slog.String("error", err.Error()))
 	}
 	WriteError(w, r, logger, mapping)
 }
 
 // allowHeader 返回 405 响应的 Allow 头取值。
-//
 // 取值与该路径已注册的方法集合一致：存在 GET 时追加 HEAD（标准库的 GET 模式同时匹配
 // HEAD，因此不单独注册 HEAD）。流式路径例外：事件流没有可以结束的响应体，HEAD 不会被
 // 当作"GET 去掉响应体"执行，因此 Allow 只列出真实注册的方法。

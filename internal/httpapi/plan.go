@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
@@ -59,31 +58,6 @@ type PlanStepResponse struct {
 	RoleID string `json:"role_id,omitempty"`
 	// RequiredChecks 是生效的必需检查名称，用于确认任务级命令已合并进步骤。
 	RequiredChecks []string `json:"required_checks"`
-}
-
-// plan 处理 POST /api/v1/tasks/{taskID}/plan。
-//
-// 该入口是同步的：只有计划写入数据库或失败收敛完成后才写出响应。计划本身已由服务层
-// 持久化，因此即使响应写入失败，计划与任务状态也不会丢失。
-func (h *workflowHandler) plan(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	var body PlanRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toGeneratePlanRequest(taskID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	result, err := h.workflow.GeneratePlan(r.Context(), request)
-	if err != nil {
-		// 失败结果仍包含可用的诊断信息（会话、阶段、真实任务状态），但接口必须以
-		// 错误响应结束：未写入计划时返回 200 会让调用方误以为计划已就绪。
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, planResponse(result))
 }
 
 // toGeneratePlanRequest 把请求体转换为应用层请求。

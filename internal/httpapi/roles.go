@@ -1,9 +1,6 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -16,9 +13,6 @@ import (
 // 角色集合固定为四个，由服务启动时按内置默认定义补齐：这里只提供查询与配置更新，
 // 不存在角色新增与删除入口。
 const PathRoles = APIPrefix + "/roles"
-
-// maxRoleRequestBytes 是角色配置请求体的最大字节数。
-const maxRoleRequestBytes = 64 << 10
 
 // RoleResponse 是角色在列表中的对外表示。
 //
@@ -97,81 +91,14 @@ type UpdateRoleRequest struct {
 }
 
 // RoleHandler 处理角色接口请求。
+
 type RoleHandler struct {
-	roles  *app.RoleService
-	logger *slog.Logger
+	roles *app.RoleService
 }
 
 // newRoleHandler 构造角色接口处理器。
-func newRoleHandler(roles *app.RoleService, logger *slog.Logger) *RoleHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &RoleHandler{roles: roles, logger: logger}
-}
-
-// detail 处理 GET /api/v1/roles/{roleID}。
-func (h *RoleHandler) detail(w http.ResponseWriter, r *http.Request) {
-	roleID := pathID(r, paramRoleID)
-	role, err := h.roles.Get(r.Context(), roleID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	h.writeDetail(w, r, role)
-}
-
-// update 处理 PUT /api/v1/roles/{roleID}。
-//
-// 响应返回重新读取的真实保存结果，调用方据此刷新展示，不需要自行推测保存后的状态。
-func (h *RoleHandler) update(w http.ResponseWriter, r *http.Request) {
-	roleID := pathID(r, paramRoleID)
-	var request UpdateRoleRequest
-	if !decodeJSONBodyWithLimit(w, r, h.logger, &request, maxRoleRequestBytes) {
-		return
-	}
-	policy, err := updateToolsPolicyOf(request.ToolsPolicy)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	role, err := h.roles.Update(r.Context(), roleID, app.RoleUpdate{
-		SystemPrompt: request.SystemPrompt,
-		Model:        request.Model,
-		Enabled:      request.Enabled,
-		ToolsPolicy:  policy,
-	})
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	h.writeDetail(w, r, role)
-}
-
-// writeDetail 输出单个角色的完整配置。
-//
-// 工具策略无法换算成实际工具时返回 500：此时既不能返回一个"没有工具限制"的响应，也不能
-// 把服务端配置异常伪装成请求参数错误。
-func (h *RoleHandler) writeDetail(w http.ResponseWriter, r *http.Request, role domain.Role) {
-	response, err := roleDetailResponse(role)
-	if err != nil {
-		h.logger.ErrorContext(
-			r.Context(),
-			"角色工具策略无法计算",
-			slog.String("role_id", role.ID.String()),
-			slog.String("error", err.Error()),
-		)
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeInternal,
-			"角色 "+role.ID.String()+" 的工具策略无法计算: "+err.Error(),
-		)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
+func newRoleHandler(roles *app.RoleService) *RoleHandler {
+	return &RoleHandler{roles: roles}
 }
 
 // updateToolsPolicyOf 把请求中的工具策略转换为领域类型，未提交时返回 nil 表示不修改。
@@ -254,20 +181,4 @@ func permissionNames(permissions []domain.ToolPermission) []string {
 		names = append(names, string(permission))
 	}
 	return names
-}
-
-// writeServiceError 把角色服务错误映射为统一错误响应。
-//
-// 参数错误与不存在返回服务端给出的真实原因；内部错误只写日志，不把存储细节返回给
-// 调用方，也不把存储错误伪装成"角色不存在"。
-func (h *RoleHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, app.ErrRoleInvalidInput), errors.Is(err, domain.ErrInvalidValue):
-		writeError(w, r, h.logger, http.StatusBadRequest, CodeInvalidRequest, err.Error())
-	case errors.Is(err, app.ErrRoleNotFound):
-		writeError(w, r, h.logger, http.StatusNotFound, CodeNotFound, err.Error())
-	default:
-		h.logger.ErrorContext(r.Context(), "角色接口处理失败", slog.String("error", err.Error()))
-		writeError(w, r, h.logger, http.StatusInternalServerError, CodeInternal, "服务内部错误")
-	}
 }

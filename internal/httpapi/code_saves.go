@@ -1,15 +1,9 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
-	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // codeSavesSegment 是任务下代码保存记录的集合路径段。
@@ -98,65 +92,6 @@ type CodeSaveRecordListEntryResponse struct {
 type CodeSaveRecordListResponse struct {
 	Records []CodeSaveRecordListEntryResponse `json:"records"`
 	Total   int                               `json:"total"`
-}
-
-// codeSaveListHandler 处理任务下代码保存记录的只读列表查询。
-type codeSaveListHandler struct {
-	queries *app.CodeSaveQueryService
-	logger  *slog.Logger
-}
-
-// newCodeSaveListHandler 构造处理器；服务为空时仍返回处理器，接口随后返回 503。
-func newCodeSaveListHandler(
-	queries *app.CodeSaveQueryService,
-	logger *slog.Logger,
-) *codeSaveListHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &codeSaveListHandler{queries: queries, logger: logger}
-}
-
-// list 处理 GET /api/v1/tasks/{taskID}/code-saves。
-//
-// 只读：不建立 SSH / Docker 连接、不核验或处置容器、不执行 Git 命令、不修改代码
-// 保存记录、不推进任务状态，也不触发核验或恢复动作。
-func (h *codeSaveListHandler) list(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	records, err := h.queries.ListByTask(r.Context(), taskID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, codeSaveRecordListResponse(records))
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-//
-// 映射依据错误类别而不是文本：任务不存在或已逻辑删除为 404，其余为 500。
-// 代码保存列表没有可用的客户端参数（路径段形状由路由判定），因此不会产生 400。
-func (h *codeSaveListHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrTaskNotFound), errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrTaskInvalidInput), errors.Is(err, domain.ErrInvalidValue):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "代码保存记录接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }
 
 // codeSaveRecordListResponse 把领域记录转换为列表响应。

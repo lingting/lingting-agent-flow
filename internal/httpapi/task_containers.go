@@ -1,15 +1,10 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 任务容器接口的路径段。
@@ -88,116 +83,6 @@ type ContainerDisposalResponse struct {
 	Detail string `json:"detail,omitempty"`
 	// Container 是处置后的容器登记记录。
 	Container TaskContainerResponse `json:"container"`
-}
-
-// containerHandler 处理任务容器的只读查询与显式处置。
-type containerHandler struct {
-	service *app.TaskContainerDisposalService
-	logger  *slog.Logger
-}
-
-// disposalRoute 返回只处置指定动作的处理函数。
-//
-// delete 与 detach 是两个独立接口，动作由路由给出，不从请求内容推断。
-func (h *containerHandler) disposalRoute(action string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		h.dispose(w, r, action)
-	}
-}
-
-// list 处理 GET /api/v1/tasks/{taskID}/containers。
-//
-// 只读：不建立 SSH / Docker 会话、不修改记录、不推进任务状态。因此容器列表在
-// 服务缺少远程能力时仍然可用，返回的是数据库中的真实登记记录。
-func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	if h.service == nil {
-		writeError(w, r, h.logger, http.StatusServiceUnavailable, CodeInternal,
-			"任务容器服务未初始化")
-		return
-	}
-	views, err := h.service.TaskContainers(r.Context(), app.TaskContainersRequest{TaskID: taskID})
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, taskContainerListResponse(views))
-}
-
-// dispose 处理 POST /api/v1/tasks/{taskID}/containers/{containerID}/{delete|detach}。
-//
-// 两个动作是两个独立接口，不存在"一个模糊的清理动作"：删除会删除容器（以及服务端
-// 规则允许清理的任务级临时资源），脱离管理只保留现场并放弃自动管理权。
-func (h *containerHandler) dispose(w http.ResponseWriter, r *http.Request, action string) {
-	taskID := pathID(r, paramTaskID)
-	containerID := pathID(r, paramContainerID)
-	if h.service == nil {
-		writeError(w, r, h.logger, http.StatusServiceUnavailable, CodeInternal,
-			"任务容器服务未初始化")
-		return
-	}
-	parsed := app.ContainerDisposalAction(action)
-	result, err := h.service.Disposal(r.Context(), app.TaskContainerDisposalRequest{
-		TaskID:      taskID,
-		ContainerID: containerID,
-		Action:      parsed,
-		Reason:      domain.ContainerEndReasonManual,
-	})
-	if err != nil {
-		// 失败一律使用统一错误结构：调用方按错误代码区分"没有执行"（409）、
-		// "远程或本地环节失败、结果不确定"（500 + execution_failed），然后重新读取
-		// 容器列表确认真实状态。不在这里返回 2xx，也不把失败伪装成已完成。
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, containerDisposalResponse(result, parsed))
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-//
-// 映射依据错误类别而不是文本：参数错误 400、任务或记录不存在 404、归属不匹配 409、
-// 状态不允许 409、远程或本地失败 500、结果不确定 500（`execution_failed`）。
-func (h *containerHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	status, code := disposalStatus(err)
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError && code == CodeInternal {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "任务容器接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
-}
-
-// disposalStatus 把应用层错误映射为状态码与错误代码。
-func disposalStatus(err error) (int, string) {
-	switch {
-	case errors.Is(err, app.ErrContainerInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		return http.StatusBadRequest, CodeInvalidRequest
-	case errors.Is(err, app.ErrContainerTaskNotFound),
-		errors.Is(err, app.ErrContainerNotFound),
-		errors.Is(err, app.ErrTaskNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		return http.StatusNotFound, CodeNotFound
-	case errors.Is(err, app.ErrContainerOwnershipRejected),
-		errors.Is(err, app.ErrContainerOperationRejected),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		return http.StatusConflict, CodeConflict
-	case errors.Is(err, app.ErrContainerOperationUncertain):
-		// 结果无法确认既不是成功，也不是"什么都没做"：单独归类为执行失败。
-		return http.StatusInternalServerError, CodeExecutionFailed
-	case errors.Is(err, app.ErrContainerOperationFailed):
-		return http.StatusInternalServerError, CodeExecutionFailed
-	default:
-		return http.StatusInternalServerError, CodeInternal
-	}
 }
 
 // taskContainerListResponse 把应用层视图转换为列表响应。

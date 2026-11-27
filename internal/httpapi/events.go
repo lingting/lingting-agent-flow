@@ -1,10 +1,6 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
@@ -80,64 +76,6 @@ type RepairCycleHistoryResponse struct {
 	StepID  string                `json:"step_id"`
 	Records []RepairCycleResponse `json:"records"`
 	Total   int                   `json:"total"`
-}
-
-// historyHandler 处理事件时间线与修复周期历史的只读查询。
-type historyHandler struct {
-	history *app.HistoryQueryService
-	logger  *slog.Logger
-}
-
-// newHistoryHandler 构造历史查询处理器。
-func newHistoryHandler(history *app.HistoryQueryService, logger *slog.Logger) *historyHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &historyHandler{history: history, logger: logger}
-}
-
-// listRepairCycles 处理 GET /api/v1/tasks/{taskID}/steps/{stepID}/repair-cycles。
-func (h *historyHandler) listRepairCycles(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	history, err := h.history.ListStepRepairCycles(r.Context(), taskID, stepID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]RepairCycleResponse, 0, len(history.Cycles))
-	for _, cycle := range history.Cycles {
-		records = append(records, repairCycleResponse(cycle))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, RepairCycleHistoryResponse{
-		TaskID:  history.TaskID.String(),
-		StepID:  history.StepID.String(),
-		Records: records,
-		Total:   len(records),
-	})
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-//
-// 参数错误 400、目标不存在或归属不符 404、其他 500；内部错误只写日志，不把底层
-// 细节返回给调用方。
-func (h *historyHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrHistoryInvalidInput):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrHistoryNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		h.logger.ErrorContext(r.Context(), "历史查询接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }
 
 // eventResponse 把一条事件摘要转换为对外表示。

@@ -59,8 +59,8 @@ type SystemInfoHandler struct {
 // Get 处理系统信息查询。
 //
 // @api GET PathSystemInfo
-func (h *SystemInfoHandler) Get(ctx context.Context) (apikit.Status[app.SystemInfo], error) {
-	return apikit.OK(h.systemInfo()), nil
+func (h *SystemInfoHandler) Get(ctx context.Context) (apikit.Success[app.SystemInfo], error) {
+	return apikit.NewSuccess(h.systemInfo()), nil
 }
 
 // Availability 报告系统信息接口的依赖可用性。
@@ -85,8 +85,8 @@ type SettingsHandler struct {
 // @api GET PathSettingsConfig
 //
 // 快照缺失时返回 503，不返回伪造的默认配置。
-func (h *SettingsHandler) Get(ctx context.Context) (apikit.Status[app.RuntimeConfig], error) {
-	return apikit.OK(*h.config), nil
+func (h *SettingsHandler) Get(ctx context.Context) (apikit.Success[app.RuntimeConfig], error) {
+	return apikit.NewSuccess(*h.config), nil
 }
 
 // Availability 报告基础运行配置接口的依赖可用性。

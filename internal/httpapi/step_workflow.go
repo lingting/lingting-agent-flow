@@ -2,13 +2,11 @@ package httpapi
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // executeAndValidateSegment 是开发—验证闭环动作的路径段。
@@ -114,138 +112,6 @@ type ExecuteAndValidateStepResponse struct {
 	FinalizationErrors []string  `json:"finalization_errors,omitempty"`
 	StartedAt          time.Time `json:"started_at"`
 	FinishedAt         time.Time `json:"finished_at"`
-}
-
-// serveExecuteAndValidate 处理 POST /api/v1/tasks/{taskID}/steps/{stepID}/execute-and-validate。
-//
-// 该入口是同步的：只有开发与验证都收敛并完成收口写入后才写出响应。执行与验证本身
-// 已经由服务层持久化，因此即使响应写入失败，执行记录与验证记录也不会丢失。
-func (h *stepExecutionHandler) serveExecuteAndValidate(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	if h.workflow == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"步骤开发—验证闭环服务未初始化",
-		)
-		return
-	}
-	var body ExecuteAndValidateStepRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest(taskID, stepID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	result, err := h.workflow.ExecuteAndValidate(r.Context(), request)
-	if err != nil {
-		h.writeWorkflowError(w, r, result, err)
-		return
-	}
-	response := executeAndValidateResponse(result)
-	// 失败响应同样携带已经产生的执行事实：调用方不必只凭一条错误消息猜测执行细节。
-	// 附加字段不改变失败语义——HTTP 状态码与错误代码仍是权威结论，验证未通过的步骤
-	// 永远返回 500。
-	operationResult := workflowOperationResult(result)
-	switch {
-	case result.ValidationRan && !result.ValidationPersisted:
-		// 验证结论没能可靠保存时不能返回成功。
-		writeErrorWithOperationResult(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionNotPersisted,
-			workflowNotPersistedMessage(result),
-			operationResult,
-		)
-		return
-	case !result.Verified:
-		// 未验证通过的步骤不是成功响应：调用方必须看到真实状态与原因。
-		writeErrorWithOperationResult(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionFailed,
-			workflowFailureMessage(result),
-			operationResult,
-		)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
-}
-
-// writeWorkflowError 把闭环协调器的错误映射为统一错误响应。
-//
-// 与单步骤执行接口共用同一套映射，并额外区分"验证结果未能持久化"。
-func (h *stepExecutionHandler) writeWorkflowError(
-	w http.ResponseWriter,
-	r *http.Request,
-	result app.ExecuteAndValidateResult,
-	err error,
-) {
-	if errors.Is(err, app.ErrValidationNotPersisted) {
-		writeErrorWithOperationResult(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionNotPersisted,
-			workflowNotPersistedMessage(result),
-			workflowOperationResult(result),
-		)
-		return
-	}
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrStepExecutionInvalidInput),
-		errors.Is(err, app.ErrStepWorkflowInvalidConfig),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrStepExecutionNotFound),
-		errors.Is(err, app.ErrValidationNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrStepWorkflowCycleDenied),
-		errors.Is(err, app.ErrStepExecutionConflict),
-		errors.Is(err, app.ErrValidationConflict),
-		errors.Is(err, domain.ErrStepExecutionBlocked),
-		errors.Is(err, domain.ErrValidationBlocked),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrStepExecutionPrerequisite),
-		errors.Is(err, app.ErrValidationPrerequisite),
-		errors.Is(err, domain.ErrValidationPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "步骤闭环接口处理失败", "error", message)
-		message = "服务内部错误"
-	}
-	// 只有非内部错误才附加执行事实：未知异常下既无法确认结构化结果可信，也不应把
-	// 内部错误原文随结构化字段带进响应，既有内部错误隐藏策略必须继续生效。
-	var operationResult *ExecuteAndValidateStepResponse
-	if code != CodeInternal {
-		operationResult = workflowOperationResult(result)
-	}
-	writeErrorWithOperationResult(w, r, h.logger, status, code, message, operationResult)
 }
 
 // workflowOperationResult 返回可以安全附加到失败响应中的闭环执行事实。

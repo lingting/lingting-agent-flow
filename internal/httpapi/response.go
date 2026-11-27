@@ -52,31 +52,15 @@ type ErrorResponse struct {
 	OperationResult *ExecuteAndValidateStepResponse `json:"operation_result,omitempty"`
 }
 
-// errorResponse 构造错误响应。
-func errorResponse(code, message, requestID string) ErrorResponse {
+// errorPayload 构造带请求标识的错误响应。
+//
+// 它用于需要直接以 JSON 写出错误（而不是走统一写出函数）的接口：环境构建状态接口按
+// 真实构建状态选择状态码与载荷，错误体仍与统一错误协议一致。
+func errorPayload(code, message, requestID string) ErrorResponse {
 	return ErrorResponse{Error: ErrorBody{Code: code, Message: message, RequestID: requestID}}
 }
 
-// writeErrorWithOperationResult 写出可选携带结构化执行事实的统一错误响应。
-//
-// operationResult 为 nil 时与 writeError 完全等价：没有产生可靠执行结果的失败路径保持
-// 原有响应形状。
-func writeErrorWithOperationResult(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	status int,
-	code string,
-	message string,
-	operationResult *ExecuteAndValidateStepResponse,
-) {
-	payload := errorResponse(code, message, requestIDFrom(r.Context()))
-	payload.OperationResult = operationResult
-	writeJSON(w, r, logger, status, payload)
-}
-
 // writeJSON 以 JSON 写出响应。
-//
 // 实现只有一份（packages/sdk-go/apikit）：旧路由表与类型化路由写出的响应头、状态码与
 // 编码失败处理完全一致。
 func writeJSON(w http.ResponseWriter, r *http.Request, logger *slog.Logger, status int, payload any) {

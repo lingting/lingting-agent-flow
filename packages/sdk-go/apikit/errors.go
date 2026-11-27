@@ -130,9 +130,10 @@ func NewErrorTable(rules []Rule) *ErrorTable {
 
 // Map 返回错误对应的映射结果。
 //
-// 请求解析错误（RequestError）优先识别为 400 invalid_request。命中规则时状态码、错误码
-// 取自规则，文案取错误自身的文本；未命中任何规则时按内部错误处理：500 + internal_error，
-// 文案固定隐藏，也不附加结构化载荷（未知异常下无法确认载荷可信）。
+// 协议层可判定的失败优先识别：请求解析错误（RequestError）为 400 invalid_request，
+// 执行结论错误（OutcomeError）为 500 + 该错误自带的执行结论代码。命中规则时状态码、
+// 错误码取自规则，文案取错误自身的文本；未命中任何规则时按内部错误处理：500 +
+// internal_error，文案固定隐藏，也不附加结构化载荷（未知异常下无法确认载荷可信）。
 func (t *ErrorTable) Map(err error) Mapping {
 	var invalid *RequestError
 	if errors.As(err, &invalid) {
@@ -140,6 +141,15 @@ func (t *ErrorTable) Map(err error) Mapping {
 			Status:  http.StatusBadRequest,
 			Code:    CodeInvalidRequest,
 			Message: invalid.message,
+		}
+	}
+	var outcome *OutcomeError
+	if errors.As(err, &outcome) {
+		return Mapping{
+			Status:  http.StatusInternalServerError,
+			Code:    outcome.code,
+			Message: outcome.message,
+			Payload: emptyAsNil(outcome.payload),
 		}
 	}
 	if t != nil {
@@ -243,4 +253,36 @@ func (e *RequestError) Error() string {
 // invalidRequest 构造请求解析失败错误。
 func invalidRequest(format string, args ...any) error {
 	return &RequestError{message: fmt.Sprintf(format, args...)}
+}
+
+// OutcomeError 是"执行已经发生，但结论不是成功"的受限失败。
+//
+// 它与 RequestError 同属协议层可判定的失败：状态码固定 500，错误码只允许
+// execution_failed 与 execution_not_persisted。Handler 用它表达"服务没有返回
+// 错误，但真实执行结论不是成功"，不需要、也不允许自行选择任意状态码与错误码。
+type OutcomeError struct {
+	// code 是错误代码，取值只来自两个受限常量。
+	code string
+	// message 是面向用户的说明，原样写出。
+	message string
+	// payload 是可选的结构化执行事实，写出为 operation_result。
+	payload any
+}
+
+// Error 返回面向用户的说明。
+func (e *OutcomeError) Error() string {
+	return e.message
+}
+
+// Failed 构造「执行已发生但没有成功」的失败。
+//
+// payload 通常会带本次执行的真实结论，调用方据此判断现场；payload 为 nil 时响应
+// 形状与不带载荷的版本一致。
+func Failed(message string, payload any) error {
+	return &OutcomeError{code: CodeExecutionFailed, message: message, payload: payload}
+}
+
+// NotPersisted 构造「执行已结束但最终状态没有可靠写入」的失败。
+func NotPersisted(message string, payload any) error {
+	return &OutcomeError{code: CodeExecutionNotPersisted, message: message, payload: payload}
 }

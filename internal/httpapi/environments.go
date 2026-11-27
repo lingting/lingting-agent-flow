@@ -776,7 +776,7 @@ func (h *environmentHandler) serveBuildStatus(
 		if message == "" {
 			message = "构建失败，服务端未记录原因；请查看构建日志"
 		}
-		writeJSON(w, r, h.logger, http.StatusInternalServerError, errorResponse(
+		writeJSON(w, r, h.logger, http.StatusInternalServerError, errorPayload(
 			CodeEnvironmentBuildFailed,
 			message,
 			requestIDFrom(r.Context()),
@@ -786,7 +786,7 @@ func (h *environmentHandler) serveBuildStatus(
 		if message == "" {
 			message = "构建结果无法确认，请显式重新构建"
 		}
-		writeJSON(w, r, h.logger, http.StatusInternalServerError, errorResponse(
+		writeJSON(w, r, h.logger, http.StatusInternalServerError, errorPayload(
 			CodeEnvironmentBuildUncertain,
 			message,
 			requestIDFrom(r.Context()),

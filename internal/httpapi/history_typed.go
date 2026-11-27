@@ -14,6 +14,9 @@ import (
 // 持久化事件的分页结果。
 const PathTaskEvents = PathTasks + "/" + matchTaskID + "/" + eventsSegment
 
+// PathTaskStepRepairCycles 是步骤修复周期历史路径。
+const PathTaskStepRepairCycles = PathTaskSteps + "/" + matchStepID + "/" + repairCyclesSegment
+
 // EventTimelineQuery 是事件时间线的筛选与分页参数。
 //
 // 分页使用 `size` / `offset` 而不是页号：事件按时间顺序追加，位置语义比页号更稳定。
@@ -42,26 +45,53 @@ func (h *HistoryHandler) ListEvents(
 	ctx context.Context,
 	taskID apikit.Path[string],
 	query apikit.Query[EventTimelineQuery],
-) (apikit.Status[EventTimelineResponse], error) {
+) (apikit.Success[EventTimelineResponse], error) {
 	request, err := timelineRequest(query.Value())
 	if err != nil {
-		return apikit.Status[EventTimelineResponse]{}, err
+		return apikit.Success[EventTimelineResponse]{}, err
 	}
 	page, err := h.history.ListTaskEvents(ctx, taskID.Value(), request)
 	if err != nil {
-		return apikit.Status[EventTimelineResponse]{}, err
+		return apikit.Success[EventTimelineResponse]{}, err
 	}
 	records := make([]EventResponse, 0, len(page.Events))
 	for _, summary := range page.Events {
 		records = append(records, eventResponse(summary))
 	}
-	return apikit.OK(EventTimelineResponse{
+	return apikit.NewSuccess(EventTimelineResponse{
 		TaskID:        taskID.Value(),
 		Records:       records,
 		Total:         page.Total,
 		Size:          page.Limit,
 		Offset:        page.Offset,
 		LatestEventID: page.LatestEventID,
+	}), nil
+}
+
+// ListRepairCycles 处理步骤下的修复周期历史查询。
+//
+// @api GET PathTaskStepRepairCycles
+//
+// 始终返回全部已登记的周期（按序号升序），不分页：周期数量只由显式开启动作产生，
+// 天然很小，分页只会让"到底开过几次"更难读。
+func (h *HistoryHandler) ListRepairCycles(
+	ctx context.Context,
+	taskID apikit.Path[string],
+	stepID apikit.Path[string],
+) (apikit.Success[RepairCycleHistoryResponse], error) {
+	history, err := h.history.ListStepRepairCycles(ctx, taskID.Value(), stepID.Value())
+	if err != nil {
+		return apikit.Success[RepairCycleHistoryResponse]{}, err
+	}
+	records := make([]RepairCycleResponse, 0, len(history.Cycles))
+	for _, cycle := range history.Cycles {
+		records = append(records, repairCycleResponse(cycle))
+	}
+	return apikit.NewSuccess(RepairCycleHistoryResponse{
+		TaskID:  history.TaskID.String(),
+		StepID:  history.StepID.String(),
+		Records: records,
+		Total:   len(records),
 	}), nil
 }
 

@@ -1,17 +1,12 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 执行节点接口路径。
@@ -21,9 +16,6 @@ const (
 	// hostValidateSegment 是重新校验动作的子路径段。
 	hostValidateSegment = "validate"
 )
-
-// maxHostRequestBytes 是执行节点请求体的最大字节数。
-const maxHostRequestBytes = 16 << 10
 
 // HostResponse 是执行节点的对外表示。
 //
@@ -108,111 +100,6 @@ type UpdateHostRequest struct {
 	Default        *bool   `json:"default"`
 }
 
-// hostHandler 处理执行节点接口请求。
-type hostHandler struct {
-	hosts  *app.ExecutionHostService
-	logger *slog.Logger
-}
-
-// newHostHandler 构造执行节点接口处理器。
-func newHostHandler(hosts *app.ExecutionHostService, logger *slog.Logger) *hostHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &hostHandler{hosts: hosts, logger: logger}
-}
-
-// list 处理 GET /api/v1/hosts。
-func (h *hostHandler) list(w http.ResponseWriter, r *http.Request) {
-	hosts, err := h.hosts.List(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]HostResponse, 0, len(hosts))
-	for _, host := range hosts {
-		records = append(records, hostResponse(host))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, HostListResponse{Records: records, Total: len(records)})
-}
-
-// detail 处理 GET /api/v1/hosts/{hostID}。
-func (h *hostHandler) detail(w http.ResponseWriter, r *http.Request) {
-	hostID := pathID(r, paramHostID)
-	host, err := h.hosts.Get(r.Context(), hostID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, hostResponse(host))
-}
-
-// create 处理 POST /api/v1/hosts。
-//
-// 创建成功返回 201 与真实初始状态（checking），不等待后台校验完成。
-func (h *hostHandler) create(w http.ResponseWriter, r *http.Request) {
-	var body CreateHostRequest
-	if !decodeHostJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest()
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	host, err := h.hosts.Create(r.Context(), request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusCreated, hostResponse(host))
-}
-
-// update 处理 PATCH 与 PUT /api/v1/hosts/{hostID}。
-func (h *hostHandler) update(w http.ResponseWriter, r *http.Request) {
-	hostID := pathID(r, paramHostID)
-	var body UpdateHostRequest
-	if !decodeHostJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest(hostID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	host, err := h.hosts.Update(r.Context(), request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, hostResponse(host))
-}
-
-// validate 处理 POST /api/v1/hosts/{hostID}/validate。
-//
-// 请求立即返回当前配置与 checking 状态，校验在后台服务中异步执行。
-func (h *hostHandler) validate(w http.ResponseWriter, r *http.Request) {
-	hostID := pathID(r, paramHostID)
-	host, err := h.hosts.Revalidate(r.Context(), hostID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusAccepted, hostResponse(host))
-}
-
-// remove 处理 DELETE /api/v1/hosts/{hostID}。
-//
-// 删除是逻辑删除；成功时返回 204，不返回响应体。
-func (h *hostHandler) remove(w http.ResponseWriter, r *http.Request) {
-	hostID := pathID(r, paramHostID)
-	if _, err := h.hosts.Remove(r.Context(), hostID); err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // hostResponse 把领域执行节点转换为对外表示。
 func hostResponse(host domain.ExecutionHost) HostResponse {
 	return HostResponse{
@@ -286,65 +173,4 @@ func (b UpdateHostRequest) toAppRequest(hostID string) (app.UpdateExecutionHostR
 		request.AuthMethod = &parsed
 	}
 	return request, nil
-}
-
-// decodeHostJSONBody 解析请求体 JSON，失败时写出 400 并返回 false。
-func decodeHostJSONBody(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	target any,
-) bool {
-	limited := http.MaxBytesReader(w, r.Body, maxHostRequestBytes)
-	decoder := json.NewDecoder(limited)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		message := "请求体不是合法的 JSON"
-		if errors.Is(err, io.EOF) {
-			message = "请求体不能为空"
-		}
-		writeError(w, r, logger, http.StatusBadRequest, CodeInvalidRequest, message)
-		return false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(
-			w,
-			r,
-			logger,
-			http.StatusBadRequest,
-			CodeInvalidRequest,
-			"请求体只能包含一个 JSON 对象",
-		)
-		return false
-	}
-	return true
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-//
-// 映射依据错误类别而不是文本：参数错误 400、资源不存在 404、状态冲突 409、
-// 其余为 500。内部错误不把底层细节返回给调用方。
-func (h *hostHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrHostInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, storage.ErrConflict),
-		errors.Is(err, domain.ErrInvalidState):
-		status = http.StatusConflict
-		code = CodeConflict
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		h.logger.ErrorContext(r.Context(), "执行节点接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }

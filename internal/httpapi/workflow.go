@@ -2,14 +2,11 @@ package httpapi
 
 import (
 	"errors"
-	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 工作流接口使用的路径段。
@@ -119,137 +116,6 @@ type WorkflowStatusResponse struct {
 	Run    *WorkflowRunResponse `json:"run,omitempty"`
 	// Steps 是按序号排列的步骤进度快照。
 	Steps []WorkflowStepResponse `json:"steps"`
-}
-
-// workflowHandler 处理工作流相关接口。
-type workflowHandler struct {
-	workflow *app.TaskWorkflowService
-	logger   *slog.Logger
-}
-
-// newWorkflowHandler 构造工作流接口处理器。
-//
-// 服务为空时仍返回处理器，接口由路由前置检查统一给出 503。
-func newWorkflowHandler(
-	workflow *app.TaskWorkflowService,
-	logger *slog.Logger,
-) *workflowHandler {
-	return &workflowHandler{workflow: workflow, logger: logger}
-}
-
-// start 处理 POST /api/v1/tasks/{taskID}/execute-workflow。
-//
-// 该入口立即返回执行记录的真实初始状态：编排在受生命周期管理的后台推进，HTTP 请求
-// 不承担整个开发周期。
-func (h *workflowHandler) start(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	var body StartWorkflowRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toStartRequest(taskID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	result, err := h.workflow.StartWorkflow(r.Context(), request)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusAccepted, workflowRunResponse(result))
-}
-
-// cancel 处理 POST /api/v1/tasks/{taskID}/cancel-workflow。
-func (h *workflowHandler) cancel(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	result, err := h.workflow.CancelWorkflow(r.Context(), taskID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, workflowRunResponse(result))
-}
-
-// resume 处理 POST /api/v1/tasks/{taskID}/resume-workflow。
-func (h *workflowHandler) resume(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	var body ResumeWorkflowRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toResumeRequest(taskID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	result, err := h.workflow.ResumeWorkflow(r.Context(), request)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusAccepted, workflowRunResponse(result))
-}
-
-// status 处理 GET /api/v1/tasks/{taskID}/workflow。
-func (h *workflowHandler) status(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	result, err := h.workflow.GetWorkflowStatus(r.Context(), taskID)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, workflowStatusResponse(result))
-}
-
-// writeError 把工作流编排器的错误映射为统一错误响应。
-func (h *workflowHandler) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrPlanInvalidOutput):
-		// Planner 输出无法构成计划：这是调用成功但内容不可用，按参数错误返回，
-		// 与"调用失败"（前置条件未满足）区分开。
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrWorkflowInvalidInput),
-		errors.Is(err, app.ErrStepExecutionInvalidInput),
-		errors.Is(err, app.ErrStepWorkflowInvalidConfig),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrWorkflowNotFound),
-		errors.Is(err, app.ErrStepExecutionNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrWorkflowConflict),
-		errors.Is(err, app.ErrStepExecutionConflict),
-		errors.Is(err, app.ErrValidationConflict),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, domain.ErrStepExecutionBlocked),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrWorkflowPrerequisite),
-		errors.Is(err, app.ErrStepExecutionPrerequisite),
-		errors.Is(err, app.ErrValidationPrerequisite),
-		errors.Is(err, domain.ErrValidationPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	case errors.Is(err, app.ErrWorkflowStopped):
-		status = http.StatusServiceUnavailable
-		code = CodeInternal
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "工作流接口处理失败", "error", message)
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }
 
 // toStartRequest 把请求体转换为应用层请求。

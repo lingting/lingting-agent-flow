@@ -1,15 +1,9 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 任务显式重试接口使用的路径段。
@@ -70,69 +64,6 @@ type RetryEligibilityResponse struct {
 	Summary string `json:"summary"`
 }
 
-// taskRetryHandler 处理显式重试接口。
-type taskRetryHandler struct {
-	service *app.TaskRetryService
-	logger  *slog.Logger
-}
-
-// newTaskRetryHandler 构造显式重试处理器。
-//
-// 服务缺失时仍返回处理器：接口由路由前置检查统一给出 503，而不是让请求落到 404。
-func newTaskRetryHandler(service *app.TaskRetryService, logger *slog.Logger) *taskRetryHandler {
-	return &taskRetryHandler{service: service, logger: logger}
-}
-
-// retry 处理 POST /api/v1/tasks/{taskID}/retry。
-//
-// 该入口是同步的：只有任务被重开、启动流程得出真实结论后才写出响应。工作流本身在
-// 受生命周期管理的后台推进，因此调用方不能把 202 当作"已完成"。
-func (h *taskRetryHandler) retry(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	var body RetryTaskRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toRetryRequest()
-	if err != nil {
-		writeRetryError(w, r, h.logger, err)
-		return
-	}
-	result, err := h.service.Retry(r.Context(), taskID, request)
-	if err != nil {
-		writeRetryError(w, r, h.logger, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusAccepted, retryTaskResponse(result))
-}
-
-// eligibility 处理 GET /api/v1/tasks/{taskID}/retry-eligibility。
-//
-// 只读：它不取任务执行权、不写任何状态，使用户能在执行重试之前看到阻塞项。
-func (h *taskRetryHandler) eligibility(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	decision, err := h.service.Eligibility(r.Context(), taskID)
-	if err != nil {
-		writeRetryError(w, r, h.logger, err)
-		return
-	}
-	blocking := make([]string, 0, len(decision.Rejections))
-	for _, reason := range decision.Rejections {
-		blocking = append(blocking, string(reason))
-	}
-	summary := decision.Summary
-	if !decision.Allowed {
-		summary = domain.TaskRetrySummary(decision)
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, RetryEligibilityResponse{
-		TaskID:     strings.TrimSpace(taskID),
-		CanRetry:   decision.Allowed,
-		Blocking:   blocking,
-		Summary:    summary,
-		TaskStatus: string(decision.TaskStatus),
-	})
-}
-
 // toRetryRequest 把请求体转换为应用层请求。
 func (b RetryTaskRequest) toRetryRequest() (app.TaskRetryRequest, error) {
 	timeout, validationTimeout, err := workflowTimeouts(b.TimeoutSeconds, b.ValidationTimeoutSeconds)
@@ -168,47 +99,4 @@ func retryTaskResponse(result app.TaskRetryResult) RetryTaskResponse {
 		response.Run = &run
 	}
 	return response
-}
-
-// writeRetryError 把重试服务的错误映射为统一错误响应。
-//
-// 映射依据错误类别而不是文本，状态码如实反映结果：参数错误 400、目标不存在 404、
-// 状态或执行权冲突 409、前置条件缺失 412、重试已发生但未成功 500、服务已停止 503。
-func writeRetryError(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	err error,
-) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrTaskRetryConflict),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrTaskRetryNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrTaskRetryPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	case errors.Is(err, app.ErrTaskRetryFailed):
-		// 重试已经真实开始但没有成功：这不是参数错误，也不是前置条件缺失。
-		status = http.StatusInternalServerError
-		code = CodeExecutionFailed
-	case errors.Is(err, app.ErrTaskLaunchStopped),
-		errors.Is(err, app.ErrWorkflowStopped):
-		status = http.StatusServiceUnavailable
-		code = CodeInternal
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		logger.ErrorContext(r.Context(), "任务重试接口处理失败", "error", message)
-		if code == CodeInternal {
-			message = "服务内部错误"
-		}
-	}
-	writeError(w, r, logger, status, code, message)
 }

@@ -53,6 +53,30 @@ func (r Accepted[T]) Payload() any {
 	return r.value
 }
 
+// Success 是固定 200 的成功响应。
+//
+// 它与 Status 的区别是状态码集合固定：Status 表达"同一接口按真实状态给出 200 或 202"
+// 的双状态语义，Success 只表达 200。IR 因此把两者记为不同的状态语义，SDK 不会把
+// 固定 200 的接口误读成可能返回 202。
+type Success[T any] struct {
+	value T
+}
+
+// NewSuccess 构造 200 响应。
+func NewSuccess[T any](value T) Success[T] {
+	return Success[T]{value: value}
+}
+
+// StatusCode 返回 200。
+func (r Success[T]) StatusCode() int {
+	return http.StatusOK
+}
+
+// Payload 返回响应体。
+func (r Success[T]) Payload() any {
+	return r.value
+}
+
 // Status 是 200 或 202 的双状态成功响应。
 //
 // 只有"同一接口按真实状态给出 200 / 202"的接口使用它（例如环境构建状态）；其他接口用

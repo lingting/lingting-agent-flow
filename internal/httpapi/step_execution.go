@@ -11,7 +11,6 @@ import (
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/storage"
 )
 
 // 步骤执行接口路径。
@@ -79,95 +78,6 @@ type ExecuteStepResponse struct {
 	FinalizationErrors []string  `json:"finalization_errors,omitempty"`
 	StartedAt          time.Time `json:"started_at"`
 	FinishedAt         time.Time `json:"finished_at"`
-}
-
-// stepExecutionHandler 处理步骤执行请求。
-type stepExecutionHandler struct {
-	executor *app.StepExecutor
-	// workflow 是开发—验证闭环协调器，为空时闭环接口返回 503。
-	workflow *app.StepWorkflowService
-	logger   *slog.Logger
-}
-
-// newStepExecutionHandler 构造步骤执行处理器。
-//
-// 服务为空时仍然返回处理器：请求会得到 503，而不是 404 或前端页面。
-func newStepExecutionHandler(
-	executor *app.StepExecutor,
-	workflow *app.StepWorkflowService,
-	logger *slog.Logger,
-) *stepExecutionHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &stepExecutionHandler{
-		executor: executor,
-		workflow: workflow,
-		logger:   logger,
-	}
-}
-
-// serve 处理 POST /api/v1/tasks/{taskID}/steps/{stepID}/execute。
-//
-// 该入口是同步的：只有 Pi 调用结束、尝试进入终态后才写出响应。执行本身已经由
-// 服务层持久化，因此即使响应写入失败，执行记录与状态也不会丢失。
-func (h *stepExecutionHandler) serve(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	if h.executor == nil {
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusServiceUnavailable,
-			CodeInternal,
-			"步骤执行服务未初始化",
-		)
-		return
-	}
-	var body ExecuteStepRequest
-	if !decodeOptionalJSONBody(w, r, h.logger, &body) {
-		return
-	}
-	request, err := body.toAppRequest(taskID, stepID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	result, err := h.executor.Execute(r.Context(), request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	response := executeStepResponse(result)
-	switch {
-	case !result.Finalized:
-		// 执行事实与持久化完整性必须分开报告：写入失败时不能返回成功。
-		message := "执行已结束，但最终状态未能完整写入"
-		if len(result.FinalizationErrors) > 0 {
-			message += ": " + strings.Join(result.FinalizationErrors, "；")
-		}
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionNotPersisted,
-			message,
-		)
-		return
-	case result.Outcome != domain.StepExecutionCompleted:
-		writeError(
-			w,
-			r,
-			h.logger,
-			http.StatusInternalServerError,
-			CodeExecutionFailed,
-			executionFailureMessage(result),
-		)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
 }
 
 // decodeOptionalJSONBody 解析允许为空的请求体。
@@ -260,42 +170,4 @@ func executionFailureMessage(result app.StepExecutionResult) string {
 		detail = "步骤执行未成功"
 	}
 	return "步骤执行未成功（" + string(result.Outcome) + "）: " + detail
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-func (h *stepExecutionHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrStepExecutionInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrStepExecutionNotFound),
-		errors.Is(err, storage.ErrNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	case errors.Is(err, app.ErrStepExecutionConflict),
-		errors.Is(err, domain.ErrStepExecutionBlocked),
-		errors.Is(err, domain.ErrInvalidState),
-		errors.Is(err, domain.ErrInvalidTransition),
-		errors.Is(err, storage.ErrConflict):
-		status = http.StatusConflict
-		code = CodeConflict
-	case errors.Is(err, app.ErrStepExecutionPrerequisite):
-		status = http.StatusPreconditionFailed
-		code = CodePreconditionFailed
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "步骤执行接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
 }
