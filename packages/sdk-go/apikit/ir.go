@@ -107,6 +107,11 @@ const (
 	StatusNoContent ResponseStatus = "204"
 	// StatusDual 表示同接口按真实状态返回 200 或 202。
 	StatusDual ResponseStatus = "200-or-202"
+	// StatusProbe 表示同接口按真实探测结论返回 200 或 503，两者载荷相同。
+	//
+	// 它与 StatusDual 的区别只在状态码取值集合：健康检查的 503 不是错误响应，响应体
+	// 仍是真实的检查结果，因此不能归到错误映射表里。
+	StatusProbe ResponseStatus = "200-or-503"
 )
 
 // Type 是类型图中的一个类型。

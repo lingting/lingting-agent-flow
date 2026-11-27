@@ -7,14 +7,6 @@ import (
 	"github.com/lingting/agentflow/internal/app"
 )
 
-// 具体接口路径，供路由注册与文档引用共用。
-const (
-	// PathHealth 是健康检查路径。
-	PathHealth = APIPrefix + "/health"
-	// PathSystemInfo 是系统信息路径。
-	PathSystemInfo = APIPrefix + "/system/info"
-)
-
 // Deps 是构造 API 处理器所需的依赖。
 type Deps struct {
 	// Roles 是角色配置服务，为空时角色接口返回服务不可用。
@@ -150,19 +142,14 @@ func NewHandler(deps Deps) http.Handler {
 	router := &router{
 		roles:    newRoleHandler(deps.Roles, logger),
 		projects: newProjectHandler(deps.Projects, logger),
-		overview: newOverviewHandler(deps.Overview, logger),
 		environments: newEnvironmentHandler(
 			deps.Environments,
 			deps.EnvironmentWrites,
 			deps.EnvironmentBuilds,
 			logger,
 		),
-		health:        deps.Health,
-		systemInfo:    deps.SystemInfo,
-		runtimeConfig: deps.RuntimeConfig,
-		tasks:         newTaskHandler(deps.Tasks, logger),
-		hosts:         newHostHandler(deps.Hosts, logger),
-		executions:    newExecutionHandler(deps.ExecutionRecords, logger),
+		tasks: newTaskHandler(deps.Tasks, logger),
+		hosts: newHostHandler(deps.Hosts, logger),
 		stepExec: newStepExecutionHandler(
 			deps.StepExecutor,
 			deps.StepWorkflow,
@@ -210,17 +197,10 @@ type router struct {
 	roles *RoleHandler
 	// projects 处理项目管理接口；服务未初始化时接口返回 503。
 	projects *projectHandler
-	// overview 处理概览汇总的只读计数接口；服务未初始化时接口返回 503。
-	overview   *overviewHandler
-	health     *app.HealthService
-	systemInfo func() app.SystemInfo
-	// runtimeConfig 是启动阶段生成的运行配置快照，为空时该接口返回服务不可用。
-	runtimeConfig *app.RuntimeConfig
-	tasks         *taskHandler
-	hosts         *hostHandler
+	tasks    *taskHandler
+	hosts    *hostHandler
 	// environments 处理环境查询与写路径；服务未初始化时接口返回 503。
 	environments *environmentHandler
-	executions   *executionHandler
 	stepExec     *stepExecutionHandler
 	// workflow 处理任务级工作流与计划生成，缺失依赖时接口返回 503。
 	workflow   *workflowHandler
@@ -238,7 +218,7 @@ type router struct {
 	taskRetry *taskRetryHandler
 	// taskContainers 处理任务容器的查询与显式处置，为空时接口返回服务不可用。
 	taskContainers *containerHandler
-	// history 处理事件时间线与修复周期历史的只读查询。
+	// history 处理修复周期历史的只读查询；事件时间线已迁入类型化路由。
 	history *historyHandler
 	// planning 处理规划会话诊断与规划运行时核验/准备/释放，缺失依赖时接口返回 503。
 	//
@@ -253,31 +233,6 @@ type router struct {
 	// 它只做协议转换与错误映射：执行权、项目内顺序与进度聚合全部由 domain / app 决定。
 	projectExecution *projectExecutionHandler
 	logger           *slog.Logger
-}
-
-// healthHandler 处理健康检查请求。
-//
-// 只有整体状态为 ok 时返回 200；存在不可用依赖时返回 503，前端据此显示未连接。
-func (rt *router) healthHandler(w http.ResponseWriter, r *http.Request) {
-	if rt.health == nil {
-		writeError(w, r, rt.logger, http.StatusServiceUnavailable, CodeInternal, "健康检查服务未初始化")
-		return
-	}
-	health := rt.health.Check(r.Context())
-	status := http.StatusOK
-	if health.Status != app.HealthStatusOK {
-		status = http.StatusServiceUnavailable
-	}
-	writeJSON(w, r, rt.logger, status, health)
-}
-
-// systemInfoHandler 处理系统信息请求。
-func (rt *router) systemInfoHandler(w http.ResponseWriter, r *http.Request) {
-	if rt.systemInfo == nil {
-		writeError(w, r, rt.logger, http.StatusServiceUnavailable, CodeInternal, "系统信息服务未初始化")
-		return
-	}
-	writeJSON(w, r, rt.logger, http.StatusOK, rt.systemInfo())
 }
 
 // notFoundHandler 返回统一格式的 404。

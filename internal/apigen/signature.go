@@ -22,6 +22,8 @@ var markerResponseStatuses = map[string]apikit.ResponseStatus{
 	"Status":   apikit.StatusDual,
 	"Created":  apikit.StatusCreated,
 	"Accepted": apikit.StatusAccepted,
+	// Probe 是探针响应：200 / 503 同载荷，状态码表达结论而不是成功/失败载荷。
+	"Probe": apikit.StatusProbe,
 }
 
 // signatureIR 是签名解析结果。

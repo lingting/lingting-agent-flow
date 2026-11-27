@@ -1,17 +1,11 @@
 package httpapi
 
 import (
-	"log/slog"
-	"net/http"
-
 	"github.com/lingting/agentflow/internal/app"
 )
 
-// 概览汇总接口路径。
-const (
-	// PathOverview 是概览汇总接口的公共前缀。
-	PathOverview = APIPrefix + "/overview"
-)
+// PathOverview 是概览汇总接口的公共前缀。
+const PathOverview = APIPrefix + "/overview"
 
 // 概览汇总的子资源路径段。
 //
@@ -22,6 +16,20 @@ const (
 	overviewProjectsSegment     = "projects"
 	overviewTasksSegment        = "tasks"
 	overviewHostsSegment        = "hosts"
+)
+
+// 概览汇总的完整接口路径。
+//
+// 四条路径各自独立注册：概览页按实体分别加载，某一类失败时其他类仍然显示真实结论。
+const (
+	// PathOverviewRequirements 是需求状态计数路径。
+	PathOverviewRequirements = PathOverview + "/" + overviewRequirementsSegment
+	// PathOverviewProjects 是项目配置维度计数路径。
+	PathOverviewProjects = PathOverview + "/" + overviewProjectsSegment
+	// PathOverviewTasks 是任务状态计数路径。
+	PathOverviewTasks = PathOverview + "/" + overviewTasksSegment
+	// PathOverviewHosts 是执行节点校验状态计数路径。
+	PathOverviewHosts = PathOverview + "/" + overviewHostsSegment
 )
 
 // OverviewStatusCountsResponse 是按状态分组的计数响应。
@@ -47,90 +55,6 @@ type OverviewProjectCountsResponse struct {
 	WithDefaultHost int `json:"with_default_host"`
 	// WithCaches 是配置了至少一种缓存类型的项目数量。
 	WithCaches int `json:"with_caches"`
-}
-
-// overviewHandler 处理概览汇总的只读计数接口。
-//
-// 它只做协议转换与错误映射：计数本身全部由 app.OverviewService 从持久化事实读出，
-// HTTP 层不补 0、不推导执行结论，也不缓存结果。
-type overviewHandler struct {
-	overview *app.OverviewService
-	logger   *slog.Logger
-}
-
-// newOverviewHandler 构造概览汇总接口处理器。
-//
-// 服务为空时仍返回处理器，接口由路由前置检查统一给出 503。
-func newOverviewHandler(
-	overview *app.OverviewService,
-	logger *slog.Logger,
-) *overviewHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &overviewHandler{overview: overview, logger: logger}
-}
-
-// requirements 处理 GET /api/v1/overview/requirements。
-func (h *overviewHandler) requirements(w http.ResponseWriter, r *http.Request) {
-	counts, err := h.overview.RequirementStatusCounts(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, statusCountsResponse(counts))
-}
-
-// projects 处理 GET /api/v1/overview/projects。
-func (h *overviewHandler) projects(w http.ResponseWriter, r *http.Request) {
-	counts, err := h.overview.ProjectCounts(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, OverviewProjectCountsResponse{
-		Total:           counts.Total,
-		WithDefaultHost: counts.WithDefaultHost,
-		WithCaches:      counts.WithCaches,
-	})
-}
-
-// tasks 处理 GET /api/v1/overview/tasks。
-func (h *overviewHandler) tasks(w http.ResponseWriter, r *http.Request) {
-	counts, err := h.overview.TaskStatusCounts(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, statusCountsResponse(counts))
-}
-
-// hosts 处理 GET /api/v1/overview/hosts。
-func (h *overviewHandler) hosts(w http.ResponseWriter, r *http.Request) {
-	counts, err := h.overview.HostValidationStatusCounts(r.Context())
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, statusCountsResponse(counts))
-}
-
-// writeServiceError 把汇总查询失败映射为统一错误响应。
-//
-// 汇总查询没有业务分支：读取失败就是持久化失败，一律按 500 返回，绝不降级成"全部为
-// 0"的假汇总。
-func (h *overviewHandler) writeServiceError(
-	w http.ResponseWriter,
-	r *http.Request,
-	err error,
-) {
-	h.logger.ErrorContext(
-		r.Context(),
-		"概览汇总查询失败",
-		slog.String("path", r.URL.Path),
-		slog.String("error", err.Error()),
-	)
-	writeError(w, r, h.logger, http.StatusInternalServerError, CodeInternal, "服务内部错误")
 }
 
 // statusCountsResponse 把应用层计数转换为对外表示。

@@ -1,11 +1,6 @@
 package httpapi
 
 import (
-	"errors"
-	"log/slog"
-	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
@@ -217,115 +212,6 @@ type ValidationRunResponse struct {
 	FinishedAt *time.Time                    `json:"finished_at,omitempty"`
 }
 
-// executionHandler 处理执行记录只读查询。
-type executionHandler struct {
-	records *app.ExecutionRecordService
-	logger  *slog.Logger
-}
-
-// listSteps 处理 GET /api/v1/tasks/{taskID}/steps。
-func (h *executionHandler) listSteps(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	request, err := parseExecutionPageQuery(r)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	page, err := h.records.ListSteps(r.Context(), taskID, request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]StepResponse, 0, len(page.Steps))
-	for _, step := range page.Steps {
-		records = append(records, stepResponse(step))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, StepListResponse{
-		Records: records,
-		Total:   page.Total,
-		Current: normalizedCurrent(request.Current),
-		Size:    normalizedSize(request.Size),
-	})
-}
-
-// listAttempts 处理 GET /api/v1/tasks/{taskID}/steps/{stepID}/attempts。
-func (h *executionHandler) listAttempts(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	request, err := parseExecutionPageQuery(r)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	page, err := h.records.ListAttempts(r.Context(), taskID, stepID, request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]AttemptResponse, 0, len(page.Attempts))
-	for _, attempt := range page.Attempts {
-		records = append(records, attemptResponse(attempt))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, AttemptListResponse{
-		Records: records,
-		Total:   page.Total,
-		Current: normalizedCurrent(request.Current),
-		Size:    normalizedSize(request.Size),
-	})
-}
-
-// listSessions 处理 GET /api/v1/tasks/{taskID}/steps/{stepID}/attempts/{attemptID}/sessions。
-func (h *executionHandler) listSessions(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	attemptID := pathID(r, paramAttemptID)
-	request, err := parseExecutionPageQuery(r)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	page, err := h.records.ListSessions(r.Context(), taskID, stepID, attemptID, request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]SessionResponse, 0, len(page.Sessions))
-	for _, session := range page.Sessions {
-		records = append(records, sessionResponse(session))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, SessionListResponse{
-		Records: records,
-		Total:   page.Total,
-		Current: normalizedCurrent(request.Current),
-		Size:    normalizedSize(request.Size),
-	})
-}
-
-// listValidations 处理 GET /api/v1/tasks/{taskID}/steps/{stepID}/validations。
-func (h *executionHandler) listValidations(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	history, err := h.records.ListValidations(r.Context(), taskID, stepID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	response := ValidationHistoryResponse{
-		StepID:  history.StepID.String(),
-		State:   string(history.State),
-		Records: make([]ValidationRunResponse, 0, len(history.Entries)),
-		Total:   len(history.Entries),
-	}
-	for _, entry := range history.Entries {
-		response.Records = append(response.Records, validationRunResponse(entry))
-	}
-	if len(response.Records) > 0 {
-		latest := response.Records[len(response.Records)-1]
-		response.Latest = &latest
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, response)
-}
-
 // validationRunResponse 把验证记录与检查结果转换为对外表示。
 func validationRunResponse(entry app.ValidationHistoryEntry) ValidationRunResponse {
 	checks := make([]ValidateCheckResultResponse, 0, len(entry.Checks))
@@ -366,101 +252,6 @@ func validatorSessionIDOf(id *domain.ID) string {
 		return ""
 	}
 	return id.String()
-}
-
-// getSession 处理 GET /api/v1/tasks/{taskID}/sessions/{sessionID}。
-func (h *executionHandler) getSession(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	sessionID := pathID(r, paramSessionID)
-	session, err := h.records.GetSession(r.Context(), taskID, sessionID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, sessionResponse(session))
-}
-
-// writeServiceError 把应用层错误映射为统一错误响应。
-//
-// 与任务接口共用同一套映射：参数错误 400、不存在 404、状态冲突 409、其他 500。
-func (h *executionHandler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	code := CodeInternal
-	switch {
-	case errors.Is(err, app.ErrExecutionRecordInvalidInput),
-		errors.Is(err, app.ErrTaskInvalidInput),
-		errors.Is(err, domain.ErrInvalidValue),
-		errors.Is(err, domain.ErrEmptyID):
-		status = http.StatusBadRequest
-		code = CodeInvalidRequest
-	case errors.Is(err, app.ErrExecutionRecordNotFound),
-		errors.Is(err, app.ErrTaskNotFound):
-		status = http.StatusNotFound
-		code = CodeNotFound
-	}
-	message := strings.TrimSpace(err.Error())
-	if status == http.StatusInternalServerError {
-		// 内部错误不把底层细节返回给调用方，完整信息只写日志。
-		h.logger.ErrorContext(r.Context(), "执行记录接口处理失败", slog.String("error", message))
-		message = "服务内部错误"
-	}
-	writeError(w, r, h.logger, status, code, message)
-}
-
-// parseExecutionPageQuery 解析执行记录列表的分页与筛选参数。
-func parseExecutionPageQuery(r *http.Request) (app.ExecutionPageRequest, error) {
-	query := r.URL.Query()
-	request := app.ExecutionPageRequest{
-		Current: 1,
-		Size:    app.DefaultTaskPageSize,
-	}
-	if raw := strings.TrimSpace(query.Get("current")); raw != "" {
-		current, err := strconv.Atoi(raw)
-		if err != nil || current <= 0 {
-			return app.ExecutionPageRequest{}, errors.Join(
-				app.ErrExecutionRecordInvalidInput,
-				errors.New("分页参数 current 必须是大于 0 的整数"),
-			)
-		}
-		request.Current = current
-	}
-	if raw := strings.TrimSpace(query.Get("size")); raw != "" {
-		size, err := strconv.Atoi(raw)
-		if err != nil || size <= 0 {
-			return app.ExecutionPageRequest{}, errors.Join(
-				app.ErrExecutionRecordInvalidInput,
-				errors.New("分页参数 size 必须是大于 0 的整数"),
-			)
-		}
-		request.Size = size
-	}
-	// status 支持重复参数与逗号分隔两种写法，与任务列表一致。
-	for _, value := range query["status"] {
-		for _, item := range strings.Split(value, ",") {
-			trimmed := strings.TrimSpace(item)
-			if trimmed == "" {
-				continue
-			}
-			request.Statuses = append(request.Statuses, trimmed)
-		}
-	}
-	return request, nil
-}
-
-// normalizedCurrent 返回生效的页号，用于响应回显。
-func normalizedCurrent(current int) int {
-	if current <= 0 {
-		return 1
-	}
-	return current
-}
-
-// normalizedSize 返回生效的页大小，用于响应回显。
-func normalizedSize(size int) int {
-	if size <= 0 {
-		return app.DefaultTaskPageSize
-	}
-	return size
 }
 
 // stepResponse 把领域步骤转换为对外表示。
@@ -573,15 +364,4 @@ func exportStatusOf(status domain.SessionExportStatus) string {
 		return string(domain.SessionExportNotAttempted)
 	}
 	return string(status)
-}
-
-// newExecutionHandler 构造执行记录查询处理器。
-func newExecutionHandler(
-	records *app.ExecutionRecordService,
-	logger *slog.Logger,
-) *executionHandler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &executionHandler{records: records, logger: logger}
 }

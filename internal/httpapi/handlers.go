@@ -13,6 +13,20 @@ type Handlers struct {
 	Role *RoleHandler
 	// EventStream 处理任务事件的只读实时流。
 	EventStream *EventStreamHandler
+	// Health 处理健康检查。
+	//
+	// 整体状态为 ok 时 200，否则 503：两种状态的载荷相同。
+	Health *HealthHandler
+	// SystemInfo 处理构建信息只读查询。
+	SystemInfo *SystemInfoHandler
+	// Settings 处理基础运行配置只读查询。
+	Settings *SettingsHandler
+	// Overview 处理概览汇总的四条只读计数接口。
+	Overview *OverviewHandler
+	// History 处理事件时间线只读查询。
+	History *HistoryHandler
+	// ExecutionRecord 处理执行记录的只读查询。
+	ExecutionRecord *ExecutionRecordHandler
 }
 
 // NewHandlers 构造类型化 Handler 集合。
@@ -25,7 +39,13 @@ func NewHandlers(deps Deps) Handlers {
 		logger = slog.Default()
 	}
 	return Handlers{
-		Role:        newRoleHandler(deps.Roles, logger),
-		EventStream: &EventStreamHandler{history: deps.History},
+		Role:            newRoleHandler(deps.Roles, logger),
+		EventStream:     &EventStreamHandler{history: deps.History},
+		Health:          &HealthHandler{health: deps.Health},
+		SystemInfo:      &SystemInfoHandler{systemInfo: deps.SystemInfo},
+		Settings:        &SettingsHandler{config: deps.RuntimeConfig},
+		Overview:        &OverviewHandler{overview: deps.Overview},
+		History:         &HistoryHandler{history: deps.History},
+		ExecutionRecord: &ExecutionRecordHandler{records: deps.ExecutionRecords},
 	}
 }

@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"net/http"
 	"time"
 
 	"github.com/lingting/agentflow/internal/domain"
@@ -69,24 +68,6 @@ type ValidationCheckFeedbackResponse struct {
 	InfrastructureError bool      `json:"infrastructure_error"`
 	StartedAt           time.Time `json:"started_at"`
 	FinishedAt          time.Time `json:"finished_at"`
-}
-
-// getValidationFeedback 处理
-// GET /api/v1/tasks/{taskID}/steps/{stepID}/validations/{runID}/feedback。
-//
-// 只读：不创建反馈、不发起 Agent 调用、不执行检查命令，也不改动任务、步骤或验证
-// 状态。没有反馈时返回 404，而不是返回一个空反馈对象——空反馈会让调用方误以为
-// "上一轮验证没有失败"。
-func (h *executionHandler) getValidationFeedback(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	stepID := pathID(r, paramStepID)
-	runID := pathID(r, paramRunID)
-	feedback, err := h.records.GetValidationFailureFeedback(r.Context(), taskID, stepID, runID)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, validationFailureFeedbackResponse(feedback))
 }
 
 // validationFailureFeedbackResponse 把领域反馈转换为对外表示。

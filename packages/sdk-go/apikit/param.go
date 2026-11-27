@@ -225,7 +225,9 @@ func bindTagged[T any](source valueSource, tag string) (T, error) {
 func assignTagged(field reflect.Value, raw []string, label string, key string) error {
 	target := field
 	if target.Kind() == reflect.Pointer {
-		if len(raw) == 0 {
+		// 指针字段的语义是"调用方是否提供了这个参数"：参数缺席与参数为空值
+		// （`?size=`）都属于未提供，字段保持 nil，由接口自己取默认值。
+		if firstValue(raw) == "" {
 			return nil
 		}
 		target.Set(reflect.New(target.Type().Elem()))

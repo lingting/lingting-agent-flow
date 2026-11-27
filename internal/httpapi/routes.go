@@ -48,14 +48,13 @@ const (
 // 组合出的模式与接口路径一一对应：动态段一律使用通配符表达，不再依赖字符串前缀与
 // 段数判断来识别路径形状。
 const (
-	matchTasks           = PathTasks
-	matchTask            = matchTasks + "/" + matchTaskID
-	matchTaskSteps       = matchTask + "/" + stepsSegment
-	matchStep            = matchTaskSteps + "/" + matchStepID
-	matchStepAttempts    = matchStep + "/" + attemptsSegment
-	matchAttempt         = matchStepAttempts + "/" + matchAttemptID
-	matchStepValidations = matchStep + "/" + validationsSegment
-	matchTaskContainers  = matchTask + "/" + containersSegment
+	matchTasks          = PathTasks
+	matchTask           = matchTasks + "/" + matchTaskID
+	matchTaskSteps      = matchTask + "/" + stepsSegment
+	matchStep           = matchTaskSteps + "/" + matchStepID
+	matchStepAttempts   = matchStep + "/" + attemptsSegment
+	matchAttempt        = matchStepAttempts + "/" + matchAttemptID
+	matchTaskContainers = matchTask + "/" + containersSegment
 
 	matchRoles    = PathRoles
 	matchRole     = matchRoles + "/" + matchRoleID
@@ -90,12 +89,6 @@ const (
 	matchProjectExecution    = matchProject + "/" + projectExecutionSegment
 	matchProjectTasks        = matchProject + "/" + projectTasksSegment
 	matchRequirementProgress = matchRequirement + "/" + requirementProgressSegment
-
-	matchOverview             = PathOverview
-	matchOverviewRequirements = matchOverview + "/" + overviewRequirementsSegment
-	matchOverviewProjects     = matchOverview + "/" + overviewProjectsSegment
-	matchOverviewTasks        = matchOverview + "/" + overviewTasksSegment
-	matchOverviewHosts        = matchOverview + "/" + overviewHostsSegment
 )
 
 // apiRouteMethod 是路由上允许的一个 HTTP 方法及其处理函数。
@@ -141,7 +134,6 @@ func (rt *router) routes() []apiRoute {
 	projectService := rt.availabilityGuard(rt.projects.projects != nil, "项目服务未初始化")
 	roleService := rt.availabilityGuard(rt.roles.roles != nil, "角色服务未初始化")
 	hostService := rt.availabilityGuard(rt.hosts.hosts != nil, "执行节点服务未初始化")
-	recordService := rt.availabilityGuard(rt.executions.records != nil, "执行记录服务未初始化")
 	historyService := rt.availabilityGuard(rt.history.history != nil, "历史查询服务未初始化")
 	codeSaveService := rt.availabilityGuard(
 		rt.codeSaves.queries != nil,
@@ -183,65 +175,12 @@ func (rt *router) routes() []apiRoute {
 		rt.projectExecution.execution != nil,
 		"项目执行服务未初始化",
 	)
-	overviewService := rt.availabilityGuard(
-		rt.overview.overview != nil,
-		"概览汇总服务未初始化",
-	)
 
 	// 环境接口在判定方法之前只校验段值：非法环境类型、名称或版本号按参数错误返回
 	// 400，不伪装成"资源不存在"，也不因为方法不匹配而改变结论。
 	environmentRef, environmentVersion := rt.environments.guards()
 
 	return []apiRoute{
-		// 健康检查、系统信息与基础运行配置：只读 GET，方法先于服务依赖判定。
-		{
-			pattern:          PathHealth,
-			methods:          get(rt.healthHandler),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          PathSystemInfo,
-			methods:          get(rt.systemInfoHandler),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          PathSettingsConfig,
-			methods:          get(rt.settingsConfigHandler),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-
-		// 概览汇总：只读计数，四类实体各自一个接口，任一接口失败不影响其他接口。
-		{
-			pattern:          matchOverviewRequirements,
-			methods:          get(rt.overview.requirements),
-			guard:            overviewService,
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchOverviewProjects,
-			methods:          get(rt.overview.projects),
-			guard:            overviewService,
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchOverviewTasks,
-			methods:          get(rt.overview.tasks),
-			guard:            overviewService,
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchOverviewHosts,
-			methods:          get(rt.overview.hosts),
-			guard:            overviewService,
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
 
 		// 角色集合：`GET /api/v1/roles` 已迁入类型化路由（生成注册），这里只保留单角色路径。
 		// 单角色：服务未装配时任何方法都返回 503；集合固定为四个，不提供新增与删除。
@@ -472,66 +411,6 @@ func (rt *router) routes() []apiRoute {
 			guard:            rt.pathIDGuard(paramTaskID, paramContainerID),
 			allow:            "POST",
 			methodNotAllowed: "该接口只支持 POST 请求",
-		},
-
-		// 事件时间线：只读历史读取与实时流共用同一套安全摘要。实时流（
-		// /tasks/{taskID}/events/stream）已迁入类型化路由，由 apikit 的 SSE 适配层承担。
-		{
-			pattern:          matchTask + "/" + eventsSegment,
-			methods:          get(rt.history.listEvents),
-			guard:            guardFor(historyService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchTask + "/" + sessionsSegment + "/" + matchSessionID,
-			methods:          get(rt.executions.getSession),
-			guard:            guardFor(recordService, rt.pathIDGuard(paramTaskID, paramSessionID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-
-		// 执行记录：只读查询，不注册任何写入口。
-		{
-			pattern:          matchTaskSteps,
-			methods:          get(rt.executions.listSteps),
-			guard:            guardFor(recordService, rt.pathIDGuard(paramTaskID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchStepAttempts,
-			methods:          get(rt.executions.listAttempts),
-			guard:            guardFor(recordService, rt.pathIDGuard(paramTaskID, paramStepID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern: matchAttempt + "/" + sessionsSegment,
-			methods: get(rt.executions.listSessions),
-			guard: guardFor(
-				recordService,
-				rt.pathIDGuard(paramTaskID, paramStepID, paramAttemptID),
-			),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern:          matchStepValidations,
-			methods:          get(rt.executions.listValidations),
-			guard:            guardFor(recordService, rt.pathIDGuard(paramTaskID, paramStepID)),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
-		},
-		{
-			pattern: matchStepValidations + "/" + matchRunID + "/" + feedbackSegment,
-			methods: get(rt.executions.getValidationFeedback),
-			guard: guardFor(
-				recordService,
-				rt.pathIDGuard(paramTaskID, paramStepID, paramRunID),
-			),
-			allow:            "GET, HEAD",
-			methodNotAllowed: "该接口只支持 GET 请求",
 		},
 
 		// 步骤动作：方法先于服务依赖判定，各自依赖不同服务。

@@ -10,6 +10,12 @@ import (
 	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 )
 
+// generatedLineLimit 是生成代码单行的长度上限。
+//
+// 超出时按参数逐行书写：生成的调用语句同样受仓库的行宽约定约束，且长度判定必须只依赖
+// IR（同一份源码总得到同样的换行），不能依赖 gofmt 之外的格式化工具。
+const generatedLineLimit = 120
+
 // renderGo 渲染路由注册代码。
 //
 // 输出经 gofmt 格式化，导入按路径排序，路由按 IR 顺序输出：同一份源码连续两次生成结果
@@ -160,32 +166,24 @@ func (g *codeGenerator) writeRoute(buffer *bytes.Buffer, route apikit.Route) err
 	arguments := make([]string, 0, len(route.Params)+1)
 	arguments = append(arguments, "ctx")
 	statements := make([]string, 0, len(route.Params))
+	// 第一条解析语句用 := 同时声明参数与 err，后续语句复用同一个 err：这样既不需要
+	// 预先声明 var err，也不会出现"声明了但没用到"的中间变量。
+	declaring := true
 	for _, param := range route.Params {
-		statement, argument, err := g.paramCode(param)
+		statement, argument, err := g.paramCode(param, declaring)
 		if err != nil {
 			return fmt.Errorf("%s: %w", route.ID, err)
 		}
 		if statement != "" {
 			statements = append(statements, statement)
+			declaring = false
 		}
 		arguments = append(arguments, argument)
 	}
-	assign := ":="
-	if len(statements) > 0 {
-		buffer.WriteString("\t\t\t\tvar err error\n")
-		for _, statement := range statements {
-			buffer.WriteString(statement)
-		}
-		assign = "="
+	for _, statement := range statements {
+		buffer.WriteString(statement)
 	}
-	fmt.Fprintf(
-		buffer,
-		"\t\t\t\tresponse, err %s handlers.%s.%s(%s)\n",
-		assign,
-		route.Assembly.HandlersField,
-		route.HandlerMethod,
-		strings.Join(arguments, ", "),
-	)
+	g.writeCall(buffer, route, arguments)
 	buffer.WriteString("\t\t\t\tif err != nil {\n")
 	buffer.WriteString("\t\t\t\t\treturn nil, err\n")
 	buffer.WriteString("\t\t\t\t}\n")
@@ -195,19 +193,52 @@ func (g *codeGenerator) writeRoute(buffer *bytes.Buffer, route apikit.Route) err
 	return nil
 }
 
+// writeCall 写出调用 Handler 的语句。
+//
+// 单行放得下时写成一行，否则每个实参独占一行：换行判定只看语句自身的长度，因此同一份
+// 源码连续两次生成的结果完全一致。
+func (g *codeGenerator) writeCall(
+	buffer *bytes.Buffer,
+	route apikit.Route,
+	arguments []string,
+) {
+	// 调用语句一律用 := 声明 response 与 err：即使前面的解析语句已经声明了 err，response
+	// 仍是新变量，Go 允许在同作用域内重新声明已有变量。
+	head := fmt.Sprintf(
+		"\t\t\t\tresponse, err := handlers.%s.%s(",
+		route.Assembly.HandlersField,
+		route.HandlerMethod,
+	)
+	joined := strings.Join(arguments, ", ")
+	if len(head)+len(joined)+len(")") <= generatedLineLimit {
+		buffer.WriteString(head + joined + ")\n")
+		return
+	}
+	buffer.WriteString(head + "\n")
+	for _, argument := range arguments {
+		buffer.WriteString("\t\t\t\t\t" + argument + ",\n")
+	}
+	buffer.WriteString("\t\t\t\t)\n")
+}
+
 // paramCode 返回一个参数的解析语句与调用实参。
-func (g *codeGenerator) paramCode(param apikit.Param) (string, string, error) {
+//
+// declaring 为 true 表示这是本次调用里的第一条解析语句：此时用 := 同时声明参数与 err。
+func (g *codeGenerator) paramCode(
+	param apikit.Param,
+	declaring bool,
+) (string, string, error) {
 	switch param.Source {
 	case apikit.SourcePath:
 		return "", fmt.Sprintf("apikit.StringPath(in.PathValue(%q))", param.Placeholder), nil
 	case apikit.SourceQuery:
-		return g.parseStatement(param, "apikit.ParseQuery", "in.QueryValues()")
+		return g.parseStatement(param, declaring, "apikit.ParseQuery", "in.QueryValues()")
 	case apikit.SourceBody:
-		return g.parseStatement(param, "apikit.ParseBody", "in.Body()")
+		return g.parseStatement(param, declaring, "apikit.ParseBody", "in.Body()")
 	case apikit.SourceOptionalBody:
-		return g.parseStatement(param, "apikit.ParseOptionalBody", "in.Body()")
+		return g.parseStatement(param, declaring, "apikit.ParseOptionalBody", "in.Body()")
 	case apikit.SourceHeader:
-		return g.parseStatement(param, "apikit.ParseHeader", "in.HeaderValues()")
+		return g.parseStatement(param, declaring, "apikit.ParseHeader", "in.HeaderValues()")
 	default:
 		return "", "", fmt.Errorf("参数来源 %s 暂不支持生成", param.Source)
 	}
@@ -216,6 +247,7 @@ func (g *codeGenerator) paramCode(param apikit.Param) (string, string, error) {
 // parseStatement 返回解析函数的调用语句。
 func (g *codeGenerator) parseStatement(
 	param apikit.Param,
+	declaring bool,
 	parseFunc string,
 	source string,
 ) (string, string, error) {
@@ -223,8 +255,20 @@ func (g *codeGenerator) parseStatement(
 	if err != nil {
 		return "", "", err
 	}
+	assign := "="
+	if declaring {
+		assign = ":="
+	}
 	statement := &strings.Builder{}
-	fmt.Fprintf(statement, "\t\t\t\t%s, err = %s[%s](%s)\n", param.Name, parseFunc, typeName, source)
+	fmt.Fprintf(
+		statement,
+		"\t\t\t\t%s, err %s %s[%s](%s)\n",
+		param.Name,
+		assign,
+		parseFunc,
+		typeName,
+		source,
+	)
 	statement.WriteString("\t\t\t\tif err != nil {\n")
 	statement.WriteString("\t\t\t\t\treturn nil, err\n")
 	statement.WriteString("\t\t\t\t}\n")

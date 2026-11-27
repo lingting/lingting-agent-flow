@@ -99,3 +99,38 @@ func (NoContent) StatusCode() int {
 func (NoContent) Payload() any {
 	return nil
 }
+
+// Probe 是按真实探测结论返回 200 或 503 的响应。
+//
+// 载荷在两种状态下完全相同：状态码只表达结论（200 通过、503 未通过），不使用错误载荷。
+// 它与 Status 的区别是取值集合不同：Status 只表达 200 / 202，探针的 503 是"检查结果
+// 不可用"，不是接口错误。
+type Probe[T any] struct {
+	status int
+	value  T
+}
+
+// ProbeOK 构造 200 探针响应。
+func ProbeOK[T any](value T) Probe[T] {
+	return Probe[T]{status: http.StatusOK, value: value}
+}
+
+// ProbeUnavailable 构造 503 探针响应。
+//
+// 只有一个取值可构造，避免 Handler 自行决定状态码：探针结论只有"通过"与"未通过"。
+func ProbeUnavailable[T any](value T) Probe[T] {
+	return Probe[T]{status: http.StatusServiceUnavailable, value: value}
+}
+
+// StatusCode 返回探针结论对应的状态码。
+func (r Probe[T]) StatusCode() int {
+	if r.status == 0 {
+		return http.StatusOK
+	}
+	return r.status
+}
+
+// Payload 返回响应体。
+func (r Probe[T]) Payload() any {
+	return r.value
+}

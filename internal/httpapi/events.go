@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -97,33 +96,6 @@ func newHistoryHandler(history *app.HistoryQueryService, logger *slog.Logger) *h
 	return &historyHandler{history: history, logger: logger}
 }
 
-// listEvents 处理 GET /api/v1/tasks/{taskID}/events。
-func (h *historyHandler) listEvents(w http.ResponseWriter, r *http.Request) {
-	taskID := pathID(r, paramTaskID)
-	request, err := parseEventTimelineQuery(r)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	page, err := h.history.ListTaskEvents(r.Context(), taskID, request)
-	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	records := make([]EventResponse, 0, len(page.Events))
-	for _, summary := range page.Events {
-		records = append(records, eventResponse(summary))
-	}
-	writeJSON(w, r, h.logger, http.StatusOK, EventTimelineResponse{
-		TaskID:        strings.TrimSpace(taskID),
-		Records:       records,
-		Total:         page.Total,
-		Size:          page.Limit,
-		Offset:        page.Offset,
-		LatestEventID: page.LatestEventID,
-	})
-}
-
 // listRepairCycles 处理 GET /api/v1/tasks/{taskID}/steps/{stepID}/repair-cycles。
 func (h *historyHandler) listRepairCycles(w http.ResponseWriter, r *http.Request) {
 	taskID := pathID(r, paramTaskID)
@@ -166,46 +138,6 @@ func (h *historyHandler) writeServiceError(w http.ResponseWriter, r *http.Reques
 		message = "服务内部错误"
 	}
 	writeError(w, r, h.logger, status, code, message)
-}
-
-// parseEventTimelineQuery 解析事件时间线的筛选与分页参数。
-//
-// 只支持 `type`、`size` 与 `offset`：时间范围、按会话筛选等能力当前没有真实
-// 使用场景，引入它们只会增加无用的查询复杂度。
-func parseEventTimelineQuery(r *http.Request) (app.EventTimelineRequest, error) {
-	query := r.URL.Query()
-	request := app.EventTimelineRequest{Limit: app.DefaultTaskPageSize}
-	// type 支持重复参数与逗号分隔两种写法，与任务列表的 status 一致。
-	for _, value := range query["type"] {
-		for _, item := range strings.Split(value, ",") {
-			trimmed := strings.TrimSpace(item)
-			if trimmed == "" {
-				continue
-			}
-			request.Types = append(request.Types, trimmed)
-		}
-	}
-	if raw := strings.TrimSpace(query.Get("size")); raw != "" {
-		size, err := strconv.Atoi(raw)
-		if err != nil || size <= 0 {
-			return app.EventTimelineRequest{}, errors.Join(
-				app.ErrHistoryInvalidInput,
-				errors.New("分页参数 size 必须是大于 0 的整数"),
-			)
-		}
-		request.Limit = size
-	}
-	if raw := strings.TrimSpace(query.Get("offset")); raw != "" {
-		offset, err := strconv.Atoi(raw)
-		if err != nil || offset < 0 {
-			return app.EventTimelineRequest{}, errors.Join(
-				app.ErrHistoryInvalidInput,
-				errors.New("分页参数 offset 必须是不小于 0 的整数"),
-			)
-		}
-		request.Offset = offset
-	}
-	return request, nil
 }
 
 // eventResponse 把一条事件摘要转换为对外表示。
