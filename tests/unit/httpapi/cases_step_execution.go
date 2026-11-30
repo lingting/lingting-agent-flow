@@ -17,6 +17,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -260,7 +261,7 @@ func newStepAPIFixture(t *testrunner.Context, stayQueued bool) *stepAPIFixture {
 	if err != nil {
 		t.Fatalf("构造执行记录服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		Health:           app.NewHealthService(db),
 		SystemInfo:       func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 		Tasks:            tasks,
@@ -351,11 +352,11 @@ func runExecuteStepAPIFailureReturns500(t *testrunner.Context) {
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("期望 500，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeExecutionFailed {
+	if response.Error.Code != apikit.CodeExecutionFailed {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	if response.Error.Message == "" {
@@ -380,11 +381,11 @@ func runExecuteStepAPIQueuedConflict(t *testrunner.Context) {
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("期望 409，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeConflict {
+	if response.Error.Code != apikit.CodeConflict {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	if fixture.port.calls != 0 {
@@ -417,11 +418,11 @@ func runExecuteStepAPINotFound(t *testrunner.Context) {
 			if recorder.Code != http.StatusNotFound {
 				t.Fatalf("期望 404，实际 %d: %s", recorder.Code, recorder.Body.String())
 			}
-			var response httpapi.ErrorResponse
+			var response apikit.ErrorResponse
 			if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 				t.Fatalf("解析错误响应失败: %v", err)
 			}
-			if response.Error.Code != httpapi.CodeNotFound {
+			if response.Error.Code != apikit.CodeNotFound {
 				t.Fatalf("错误代码不符: %s", response.Error.Code)
 			}
 			if response.Error.RequestID == "" {
@@ -463,7 +464,7 @@ func runExecuteStepAPIInvalidTimeout(t *testrunner.Context) {
 }
 
 func runExecuteStepAPIServiceUnavailable(t *testrunner.Context) {
-	handler := httpapi.NewHandler(httpapi.Deps{})
+	handler := newAPIHandler(httpapi.Deps{})
 	request := httptest.NewRequest(
 		http.MethodPost,
 		httpapi.PathTasks+"/"+domain.NewID().String()+"/steps/"+domain.NewID().String()+"/execute",
@@ -648,11 +649,11 @@ func runExecuteStepsAPIRejectsQueuedTask(t *testrunner.Context) {
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("期望 409，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeConflict {
+	if response.Error.Code != apikit.CodeConflict {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	if fixture.port.calls != 0 {

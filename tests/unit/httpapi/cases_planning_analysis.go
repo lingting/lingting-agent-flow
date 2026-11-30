@@ -15,6 +15,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -190,12 +191,12 @@ func newPlanningAnalysisAPIFixtureWithStore(
 	return &planningAnalysisAPIFixture{
 		planningAPIFixture: base,
 		agent:              agentPort,
-		analysisHandler: httpapi.NewHandler(httpapi.Deps{
+		analysisHandler: newAPIHandler(httpapi.Deps{
 			PlanningSessions: base.sessions,
 			PlanningAnalysis: analysis,
 			Logger:           logger.Slog(),
 		}),
-		analysisBare: httpapi.NewHandler(httpapi.Deps{
+		analysisBare: newAPIHandler(httpapi.Deps{
 			PlanningSessions: base.sessions,
 			Logger:           logger.Slog(),
 		}),
@@ -349,8 +350,8 @@ func runPlanningAPIAnalysisRequiresAnalyzingSession(t *testrunner.Context) {
 		t.Fatalf("active 会话执行分析应返回 409，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeConflict {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodeConflict, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeConflict {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodeConflict, code)
 	}
 	if f.agent.calls != 0 {
 		t.Fatalf("状态不满足时不得发起模型调用，实际 %d 次", f.agent.calls)
@@ -399,8 +400,8 @@ func runPlanningAPIAnalysisFailureIsReported(t *testrunner.Context) {
 		t.Fatalf("分析失败应返回 500，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeExecutionFailed {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodeExecutionFailed, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeExecutionFailed {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodeExecutionFailed, code)
 	}
 	stored := f.reloadSession(t, session.ID)
 	if stored.Status != domain.PlanningSessionFailed {

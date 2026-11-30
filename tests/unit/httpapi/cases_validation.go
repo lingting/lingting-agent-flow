@@ -17,6 +17,7 @@ import (
 	"github.com/lingting/agentflow/internal/sshclient"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -229,7 +230,7 @@ func newValidateAPIFixture(t *testrunner.Context) *validateAPIFixture {
 		t.Fatalf("构造执行记录服务失败: %v", err)
 	}
 	return &validateAPIFixture{
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			Health:           app.NewHealthService(db),
 			SystemInfo:       func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 			Tasks:            tasks,
@@ -367,11 +368,11 @@ func runValidateAttemptAPIContainerNotRunning(t *testrunner.Context) {
 	if recorder.Code != http.StatusPreconditionFailed {
 		t.Fatalf("期望 412，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodePreconditionFailed {
+	if response.Error.Code != apikit.CodePreconditionFailed {
 		t.Fatalf("错误码不符: %s", response.Error.Code)
 	}
 	if fixture.exec.calls != 0 {
@@ -433,7 +434,7 @@ func runValidateAttemptAPIMethodNotAllowed(t *testrunner.Context) {
 }
 
 func runValidateAttemptAPIUnavailableService(t *testrunner.Context) {
-	handler := httpapi.NewHandler(httpapi.Deps{})
+	handler := newAPIHandler(httpapi.Deps{})
 	request := httptest.NewRequest(
 		http.MethodPost,
 		httpapi.PathTasks+"/t1/steps/s1/attempts/a1/validate",

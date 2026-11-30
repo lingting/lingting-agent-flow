@@ -273,7 +273,7 @@ func runStepsAPIReturnsSameStepTimestamps(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造任务服务失败: %v", err)
 	}
-	listHandler := httpapi.NewHandler(httpapi.Deps{
+	listHandler := newAPIHandler(httpapi.Deps{
 		Tasks:            tasks,
 		ExecutionRecords: records,
 	})

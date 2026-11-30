@@ -15,6 +15,7 @@ import (
 	"github.com/lingting/agentflow/internal/httpapi"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -55,7 +56,7 @@ func newTaskAPIFixture(t *testrunner.Context) *taskAPIFixture {
 	fixture.developer = apiRole(t, db, ctx, domain.RoleTypeDeveloper, "开发工程师", now)
 	fixture.host = apiHost(t, db, ctx, now)
 	fixture.project = testkit.CreateProject(t, db, testkit.DefaultTestProjectID, now)
-	fixture.handler = httpapi.NewHandler(httpapi.Deps{
+	fixture.handler = newAPIHandler(httpapi.Deps{
 		Health:     app.NewHealthService(db),
 		SystemInfo: func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 		Tasks:      service,
@@ -216,11 +217,11 @@ func runCreateTaskRejectsInvalidInput(t *testrunner.Context) {
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s: 应返回 400，实际 %d: %s", name, recorder.Code, recorder.Body.String())
 		}
-		var failure httpapi.ErrorResponse
+		var failure apikit.ErrorResponse
 		decodeBody(t, recorder, &failure)
-		if failure.Error.Code != httpapi.CodeInvalidRequest {
+		if failure.Error.Code != apikit.CodeInvalidRequest {
 			t.Fatalf("%s: 错误代码应为 %q，实际 %q",
-				name, httpapi.CodeInvalidRequest, failure.Error.Code)
+				name, apikit.CodeInvalidRequest, failure.Error.Code)
 		}
 		if failure.Error.Message == "" {
 			t.Fatalf("%s: 错误响应应包含说明", name)
@@ -240,10 +241,10 @@ func runCreateTaskRejectsMalformedBody(t *testrunner.Context) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("非法 JSON 应返回 400，实际 %d", recorder.Code)
 	}
-	var failure httpapi.ErrorResponse
+	var failure apikit.ErrorResponse
 	decodeBody(t, recorder, &failure)
-	if failure.Error.Code != httpapi.CodeInvalidRequest {
-		t.Fatalf("错误代码应为 %q，实际 %q", httpapi.CodeInvalidRequest, failure.Error.Code)
+	if failure.Error.Code != apikit.CodeInvalidRequest {
+		t.Fatalf("错误代码应为 %q，实际 %q", apikit.CodeInvalidRequest, failure.Error.Code)
 	}
 }
 
@@ -330,11 +331,11 @@ func runListTasksRejectsInvalidPaging(t *testrunner.Context) {
 			t.Fatalf("%s: 应返回 400，实际 %d: %s",
 				query, recorder.Code, recorder.Body.String())
 		}
-		var failure httpapi.ErrorResponse
+		var failure apikit.ErrorResponse
 		decodeBody(t, recorder, &failure)
-		if failure.Error.Code != httpapi.CodeInvalidRequest {
+		if failure.Error.Code != apikit.CodeInvalidRequest {
 			t.Fatalf("%s: 错误代码应为 %q，实际 %q",
-				query, httpapi.CodeInvalidRequest, failure.Error.Code)
+				query, apikit.CodeInvalidRequest, failure.Error.Code)
 		}
 	}
 }
@@ -374,10 +375,10 @@ func runGetTaskDetailNotFound(t *testrunner.Context) {
 	if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "application/json") {
 		t.Fatal("404 必须是 JSON，而不是前端页面")
 	}
-	var failure httpapi.ErrorResponse
+	var failure apikit.ErrorResponse
 	decodeBody(t, recorder, &failure)
-	if failure.Error.Code != httpapi.CodeNotFound {
-		t.Fatalf("错误代码应为 %q，实际 %q", httpapi.CodeNotFound, failure.Error.Code)
+	if failure.Error.Code != apikit.CodeNotFound {
+		t.Fatalf("错误代码应为 %q，实际 %q", apikit.CodeNotFound, failure.Error.Code)
 	}
 }
 
@@ -434,10 +435,10 @@ func runCancelFinishedTaskReturnsConflict(t *testrunner.Context) {
 		t.Fatalf("已结束任务取消应返回 409，实际 %d: %s",
 			recorder.Code, recorder.Body.String())
 	}
-	var failure httpapi.ErrorResponse
+	var failure apikit.ErrorResponse
 	decodeBody(t, recorder, &failure)
-	if failure.Error.Code != httpapi.CodeConflict {
-		t.Fatalf("错误代码应为 %q，实际 %q", httpapi.CodeConflict, failure.Error.Code)
+	if failure.Error.Code != apikit.CodeConflict {
+		t.Fatalf("错误代码应为 %q，实际 %q", apikit.CodeConflict, failure.Error.Code)
 	}
 }
 
@@ -634,11 +635,11 @@ func runTaskPathsRejectUnsupportedMethods(t *testrunner.Context) {
 			t.Fatalf("%s %s 的 Allow 头应为 %q，实际 %q",
 				testCase.method, testCase.target, testCase.expected, got)
 		}
-		var failure httpapi.ErrorResponse
+		var failure apikit.ErrorResponse
 		decodeBody(t, recorder, &failure)
-		if failure.Error.Code != httpapi.CodeMethodNotAllowed {
+		if failure.Error.Code != apikit.CodeMethodNotAllowed {
 			t.Fatalf("错误代码应为 %q，实际 %q",
-				httpapi.CodeMethodNotAllowed, failure.Error.Code)
+				apikit.CodeMethodNotAllowed, failure.Error.Code)
 		}
 	}
 }
@@ -657,17 +658,17 @@ func runUnknownTaskSubPathReturnsJSONNotFound(t *testrunner.Context) {
 		if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "application/json") {
 			t.Fatalf("%s 必须返回 JSON 错误，而不是前端页面", target)
 		}
-		var failure httpapi.ErrorResponse
+		var failure apikit.ErrorResponse
 		decodeBody(t, recorder, &failure)
-		if failure.Error.Code != httpapi.CodeNotFound {
+		if failure.Error.Code != apikit.CodeNotFound {
 			t.Fatalf("%s 错误代码应为 %q，实际 %q",
-				target, httpapi.CodeNotFound, failure.Error.Code)
+				target, apikit.CodeNotFound, failure.Error.Code)
 		}
 	}
 }
 
 func runTasksWithoutServiceReportsUnavailable(t *testrunner.Context) {
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		SystemInfo: func() app.SystemInfo { return app.SystemInfo{} },
 	})
 	request := httptest.NewRequest(http.MethodGet, httpapi.PathTasks, nil)

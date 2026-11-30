@@ -16,6 +16,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -113,10 +114,10 @@ func newRequirementAPIFixture(t *testrunner.Context) *requirementAPIFixture {
 		t.Fatalf("构造需求服务失败: %v", err)
 	}
 	return &requirementAPIFixture{
-		bare:     httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()}),
+		bare:     newAPIHandler(httpapi.Deps{Logger: logger.Slog()}),
 		ctx:      ctx,
 		db:       db,
-		handler:  httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: service}),
+		handler:  newAPIHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: service}),
 		host:     host,
 		projects: projects,
 		service:  service,
@@ -320,8 +321,8 @@ func runRequirementAPIConfirmRejectsInvalidRequest(t *testrunner.Context) {
 				t.Fatalf("非法请求应返回 400，实际 %d，响应体 %s",
 					recorder.Code, recorder.Body.String())
 			}
-			if code := planningErrorCode(t, recorder); code != httpapi.CodeInvalidRequest {
-				t.Fatalf("非法请求的错误代码应为 %s，实际 %s", httpapi.CodeInvalidRequest, code)
+			if code := planningErrorCode(t, recorder); code != apikit.CodeInvalidRequest {
+				t.Fatalf("非法请求的错误代码应为 %s，实际 %s", apikit.CodeInvalidRequest, code)
 			}
 		})
 	}
@@ -350,8 +351,8 @@ func runRequirementAPIConfirmReportsNotFound(t *testrunner.Context) {
 			t.Fatalf("跨会话版本应返回 404，实际 %d，响应体 %s",
 				recorder.Code, recorder.Body.String())
 		}
-		if code := planningErrorCode(t, recorder); code != httpapi.CodeNotFound {
-			t.Fatalf("跨会话版本的错误代码应为 %s，实际 %s", httpapi.CodeNotFound, code)
+		if code := planningErrorCode(t, recorder); code != apikit.CodeNotFound {
+			t.Fatalf("跨会话版本的错误代码应为 %s，实际 %s", apikit.CodeNotFound, code)
 		}
 	})
 
@@ -386,8 +387,8 @@ func runRequirementAPIConfirmReportsStateConflict(t *testrunner.Context) {
 			t.Fatalf("状态不满足应返回 409，实际 %d，响应体 %s",
 				recorder.Code, recorder.Body.String())
 		}
-		if code := planningErrorCode(t, recorder); code != httpapi.CodeConflict {
-			t.Fatalf("状态冲突的错误代码应为 %s，实际 %s", httpapi.CodeConflict, code)
+		if code := planningErrorCode(t, recorder); code != apikit.CodeConflict {
+			t.Fatalf("状态冲突的错误代码应为 %s，实际 %s", apikit.CodeConflict, code)
 		}
 	})
 
@@ -431,9 +432,9 @@ func runRequirementAPIConfirmReportsPrerequisite(t *testrunner.Context) {
 		t.Fatalf("缺少执行节点应返回 412，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodePreconditionFailed {
+	if code := planningErrorCode(t, recorder); code != apikit.CodePreconditionFailed {
 		t.Fatalf("前置条件不满足的错误代码应为 %s，实际 %s",
-			httpapi.CodePreconditionFailed, code)
+			apikit.CodePreconditionFailed, code)
 	}
 }
 
@@ -462,7 +463,7 @@ func runRequirementAPIConfirmReportsPersistenceFailure(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造失败存储的需求服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: broken})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: broken})
 	session, revision := f.previewSession(t)
 	recorder := f.send(t, handler, http.MethodPost, confirmPath(session.ID), map[string]string{
 		"revision_id": revision.ID.String(),

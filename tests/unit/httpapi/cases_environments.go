@@ -17,6 +17,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -65,7 +66,7 @@ func newEnvironmentAPIFixture(t *testrunner.Context) *environmentAPIFixture {
 		host:    host,
 		base:    base,
 		goRef:   goRef,
-		handler: httpapi.NewHandler(httpapi.Deps{Environments: service, Logger: logger.Slog()}),
+		handler: newAPIHandler(httpapi.Deps{Environments: service, Logger: logger.Slog()}),
 	}
 }
 
@@ -347,12 +348,12 @@ func runEnvironmentListRejectsMissingHostID(t *testrunner.Context) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("缺少 host_id 应返回 400，实际 %d", recorder.Code)
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if body.Error.Code != httpapi.CodeInvalidRequest {
-		t.Fatalf("错误代码应为 %s，实际 %q", httpapi.CodeInvalidRequest, body.Error.Code)
+	if body.Error.Code != apikit.CodeInvalidRequest {
+		t.Fatalf("错误代码应为 %s，实际 %q", apikit.CodeInvalidRequest, body.Error.Code)
 	}
 }
 
@@ -362,12 +363,12 @@ func runEnvironmentListRejectsUnknownHost(t *testrunner.Context) {
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("不存在的节点应返回 404，实际 %d，响应: %s", recorder.Code, recorder.Body.String())
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if body.Error.Code != httpapi.CodeNotFound {
-		t.Fatalf("错误代码应为 %s，实际 %q", httpapi.CodeNotFound, body.Error.Code)
+	if body.Error.Code != apikit.CodeNotFound {
+		t.Fatalf("错误代码应为 %s，实际 %q", apikit.CodeNotFound, body.Error.Code)
 	}
 }
 
@@ -432,12 +433,12 @@ func runEnvironmentVersionRejectsInvalidParameters(t *testrunner.Context) {
 				recorder.Body.String(),
 			)
 		}
-		var body httpapi.ErrorResponse
+		var body apikit.ErrorResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 			t.Fatalf("%s 解析错误响应失败: %v", testCase.name, err)
 		}
-		if body.Error.Code != httpapi.CodeInvalidRequest {
-			t.Fatalf("%s 的错误代码应为 %s，实际 %q", testCase.name, httpapi.CodeInvalidRequest, body.Error.Code)
+		if body.Error.Code != apikit.CodeInvalidRequest {
+			t.Fatalf("%s 的错误代码应为 %s，实际 %q", testCase.name, apikit.CodeInvalidRequest, body.Error.Code)
 		}
 	}
 }
@@ -512,17 +513,17 @@ func runEnvironmentWithoutServiceReturnsUnavailable(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造日志器失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog()})
 	recorder := doRequest(t, handler, http.MethodGet, listPath("host-1"), "")
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("环境查询服务未初始化时应返回 503，实际 %d", recorder.Code)
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if body.Error.Code != httpapi.CodeInternal {
-		t.Fatalf("错误代码应为 %s，实际 %q", httpapi.CodeInternal, body.Error.Code)
+	if body.Error.Code != apikit.CodeInternal {
+		t.Fatalf("错误代码应为 %s，实际 %q", apikit.CodeInternal, body.Error.Code)
 	}
 }
 
@@ -536,12 +537,12 @@ func runEnvironmentStorageFailureIsNotAnEmptyList(t *testrunner.Context) {
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("存储错误应返回 500，实际 %d，响应: %s", recorder.Code, recorder.Body.String())
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if body.Error.Code != httpapi.CodeInternal {
-		t.Fatalf("错误代码应为 %s，实际 %q", httpapi.CodeInternal, body.Error.Code)
+	if body.Error.Code != apikit.CodeInternal {
+		t.Fatalf("错误代码应为 %s，实际 %q", apikit.CodeInternal, body.Error.Code)
 	}
 	if strings.Contains(recorder.Body.String(), "sqlite") {
 		t.Fatalf("错误响应不得泄露存储实现细节: %s", recorder.Body.String())

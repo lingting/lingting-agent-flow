@@ -16,6 +16,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -253,7 +254,7 @@ func newCodeInitAPIFixture(t *testrunner.Context) *codeInitAPIFixture {
 		t.Fatalf("构造执行记录服务失败: %v", err)
 	}
 	return &codeInitAPIFixture{
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			Health:           app.NewHealthService(db),
 			SystemInfo:       func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 			Tasks:            tasks,
@@ -388,11 +389,11 @@ func runInitializeCodeReturnsExecutionFailed(t *testrunner.Context) {
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("期望 500，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if body.Error.Code != httpapi.CodeExecutionFailed {
+	if body.Error.Code != apikit.CodeExecutionFailed {
 		t.Fatalf("错误代码不符: %s", body.Error.Code)
 	}
 	// 失败也必须留下记录，且不能把执行事实伪装成成功。
@@ -429,7 +430,7 @@ func runInitializeCodeRejectsInvalidWorkDir(t *testrunner.Context) {
 }
 
 func runInitializeCodeRequiresService(t *testrunner.Context) {
-	handler := httpapi.NewHandler(httpapi.Deps{})
+	handler := newAPIHandler(httpapi.Deps{})
 	request := httptest.NewRequest(
 		http.MethodPost,
 		httpapi.PathTasks+"/t1/steps/s1/attempts/a1/initialize-code",

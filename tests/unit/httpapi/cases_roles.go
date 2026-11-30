@@ -58,7 +58,7 @@ func newRoleAPIFixture(t *testrunner.Context) *roleAPIFixture {
 	return &roleAPIFixture{
 		host:    apiHost(t, db, ctx, now),
 		project: testkit.CreateProject(t, db, testkit.DefaultTestProjectID, now),
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			Roles:  roles,
 			Tasks:  tasks,
 			Logger: logger.Slog(),

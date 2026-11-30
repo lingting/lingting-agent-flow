@@ -112,11 +112,6 @@ type CreateTaskRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
-// taskResponse 把领域任务转换为对外表示。
-func taskResponse(task domain.Task, name, description string) TaskResponse {
-	return taskResponseWithCloseout(task, name, description, domain.TaskCloseoutUnconfirmed)
-}
-
 // taskResponseWithCloseout 把领域任务与派生的收尾结论一起转换为对外表示。
 func taskResponseWithCloseout(
 	task domain.Task,

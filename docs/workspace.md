@@ -9,9 +9,11 @@
 cmd/agentflow/            产品主程序入口（CLI 与服务启动）
 cmd/agentflow-ci/         CI 准入门禁程序
 cmd/agentflow-release/    发布制品构建程序
+cmd/agentflow-gen/        类型化 API 生成器入口（Go 路由注册 + TypeScript SDK）
 cmd/agentflow-test/       统一测试执行器入口（编排进程与 worker 同一二进制，开发工具）
 internal/                 产品实现与测试执行器实现（见下节包职责）
 lingting-agent-flow-ui/   React + TypeScript 前端（独立 pnpm 工程）
+packages/                 生成产物与手写运行时：sdk-go（apikit / apiroutes）、sdk-ts（@agentflow/api）
 configs/                  示例配置
 docs/                     工程文档
 tests/                    全部测试代码：Case 定义、注册表与共享辅助（无 `_test.go`）
@@ -42,10 +44,23 @@ tests/                    全部测试代码：Case 定义、注册表与共享�
 | `internal/sshclient/` | SSH 连接层：主机密钥校验、私钥认证、远程执行、SFTP、远端套接字 |
 | `internal/docker/` | 远程 Docker 命令构造、版本与 API 兼容性、镜像构建与容器管理 |
 | `internal/webui/` | 前端产物嵌入与静态资源服务 |
+| `internal/apigen/` | 类型化 API 生成器：扫描 `@api` 注释与函数签名，构建 IR，产出 Go 路由注册与 TypeScript SDK（开发工具） |
 | `internal/cigate/` | CI 准入门禁 |
 | `internal/release/` | 发布制品构建、清单、校验和与来源证明 |
 | `internal/testrunner/` | 统一测试执行器：Case 注册表、选择、调度（worker 池与并发额度）、资源提供者、零残留核验、统一报告（开发工具，不被产品代码引用） |
 
+生成物与手写运行时的边界（`packages/`）：
+
+| 目录 | 职责 | 入库 |
+|---|---|---|
+| `packages/sdk-go/apikit/` | 路由运行时、标记类型（`Path` / `Query` / `Body` 等）、响应语义、错误映射表、请求标识与 JSON 写出 | 手写，入库 |
+| `packages/sdk-go/apiroutes/` | `Register`：路由注册 + 参数解析 + 响应/错误适配 | 生成，不入库 |
+| `packages/sdk-ts/src/{client,stream,index}.ts` | SDK 运行时：transport、错误模型、SSE 入口 | 手写，入库 |
+| `packages/sdk-ts/src/{types,api}.gen.ts` | 类型、方法、SSE 入口 | 生成，不入库 |
+
+产物不入库，因此任何 `go build`、`tsc`、`pnpm install` 之前都必须先 `make gen`；`make gen-check`
+证明当前源码能重新产出当前产物。`internal/httpapi` 不反向依赖 `apiroutes`：生成的注册代码引用 Handler，
+装配点（`internal/httpserver`）显式传入实例，不使用 `init()` 或 blank import。
 前端目录内部分层见 [frontend.md](frontend.md)。
 
 ## 3. 目标架构
@@ -80,11 +95,14 @@ SQLite
 cmd/agentflow → cli / httpapi / server
 cmd/agentflow-ci → cigate
 cmd/agentflow-release → release
+cmd/agentflow-gen → apigen / apikit
 cmd/agentflow-test → testrunner（tests/registry 聚合用例包）
 testrunner → docker / sshclient / 仅 Go 标准库（资源提供者只用命令行与协议层，不经 app 层）
 tests/** → testrunner / tests/testkit / 被测产品包
 server → httpserver / app / lifecycle / config / storage
-httpserver → httpapi / webui / app
+httpserver → httpapi / webui / app / apiroutes / apikit
+httpapi → app / apikit（不依赖 apiroutes：生成的注册代码反过来引用 Handler）
+apigen → apikit（生成期读取 `@api` 注释与签名，运行期不存在）
 cli / httpapi → app
 app → agent / process / source / codesaver / execenv / docker / sshclient / storage / config / logging / lifecycle
 storage/sqlite → storage / domain

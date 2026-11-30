@@ -362,7 +362,7 @@ func newTaskWorkflowAPIFixture(t *testrunner.Context, stepCount int) *taskWorkfl
 	if err != nil {
 		t.Fatalf("构造任务服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		Tasks:    tasks,
 		Workflow: service,
 		Logger:   logger.Slog(),

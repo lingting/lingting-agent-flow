@@ -15,6 +15,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -158,12 +159,12 @@ func newPlanningAPIFixture(t *testrunner.Context) *planningAPIFixture {
 		project:  testkit.CreateProject(t, db, testkit.DefaultTestProjectID, time.Now().UTC()),
 		sessions: sessions,
 		remote:   remote,
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			PlanningSessions: sessions,
 			PlanningRuntime:  runtime,
 			Logger:           logger.Slog(),
 		}),
-		bare: httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()}),
+		bare: newAPIHandler(httpapi.Deps{Logger: logger.Slog()}),
 	}
 }
 
@@ -207,7 +208,7 @@ func (f *planningAPIFixture) send(
 // errorCode 解析统一错误响应中的 code。
 func planningErrorCode(t *testrunner.Context, recorder *httptest.ResponseRecorder) string {
 	t.Helper()
-	var payload httpapi.ErrorResponse
+	var payload apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析错误响应失败: %v，响应体 %s", err, recorder.Body.String())
 	}
@@ -251,8 +252,8 @@ func runPlanningAPISessionDetailNotFound(t *testrunner.Context) {
 		t.Fatalf("未知会话应返回 404，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeNotFound {
-		t.Fatalf("未知会话的错误代码应为 %s，实际 %s", httpapi.CodeNotFound, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeNotFound {
+		t.Fatalf("未知会话的错误代码应为 %s，实际 %s", apikit.CodeNotFound, code)
 	}
 }
 
@@ -295,8 +296,8 @@ func runPlanningAPIPrepareRequiresBoundHost(t *testrunner.Context) {
 		t.Fatalf("未绑定节点且未指定节点应返回 400，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeInvalidRequest {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodeInvalidRequest, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeInvalidRequest {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodeInvalidRequest, code)
 	}
 	if f.remote.calls != 0 {
 		t.Fatalf("参数错误不得触发远程动作，实际调用 %d 次", f.remote.calls)
@@ -313,8 +314,8 @@ func runPlanningAPIPrepareWithoutContainerService(t *testrunner.Context) {
 		t.Fatalf("缺少容器能力应返回 412，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodePreconditionFailed {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodePreconditionFailed, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodePreconditionFailed {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodePreconditionFailed, code)
 	}
 	if f.remote.calls != 0 {
 		t.Fatalf("前置条件缺失不得触发远程动作，实际调用 %d 次", f.remote.calls)
@@ -372,7 +373,7 @@ func runPlanningAPIMethodNotAllowed(t *testrunner.Context) {
 		t.Fatalf("PUT 规划会话应返回 405，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeMethodNotAllowed {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodeMethodNotAllowed, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeMethodNotAllowed {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodeMethodNotAllowed, code)
 	}
 }

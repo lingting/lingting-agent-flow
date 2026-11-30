@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/lingting/agentflow/internal/app"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 )
 
 // Deps 是构造 API 处理器所需的依赖。
@@ -82,12 +83,6 @@ type Deps struct {
 	// 为空时两个历史接口返回服务不可用，而不是伪造空列表：空历史与"查询服务
 	// 未装配"是两件完全不同的事实。
 	History *app.HistoryQueryService
-	// Shutdown 已由 apikit.Options.Shutdown 承担：流式响应的关闭信号由路由运行时读取，
-	// 处理器不再持有它。
-	//
-	// 该字段暂时保留（不再有运行时读取方）：现有用例直接构造 Deps 并传入它，删除会让测试
-	// 包无法编译。用例改动需要单独授权，删除动作随之完成。
-	Shutdown <-chan struct{}
 	// TaskRetry 是任务显式重试服务，为空时重试接口返回服务不可用。
 	//
 	// 重试入口只在领域规则判定通过后才把 failed 任务重开为新的执行周期；它复用
@@ -149,7 +144,7 @@ func NewHandler(deps Deps) http.Handler {
 	for _, pattern := range []string{APIRoot, APIRoot + "/", "/"} {
 		mux.HandleFunc(pattern, notFoundHandler(logger))
 	}
-	return withRequestID(mux)
+	return apikit.WithRequestID(mux)
 }
 
 // notFoundHandler 返回统一格式的 404。
@@ -158,6 +153,6 @@ func NewHandler(deps Deps) http.Handler {
 // 不会落到前端的 SPA 回退上。
 func notFoundHandler(logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, r, logger, http.StatusNotFound, CodeNotFound, "接口不存在: "+r.URL.Path)
+		apikit.WriteAPINotFound(w, r, logger)
 	}
 }

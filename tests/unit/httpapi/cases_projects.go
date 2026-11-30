@@ -15,6 +15,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -50,7 +51,7 @@ func newProjectAPIFixture(t *testrunner.Context) *projectAPIFixture {
 	return &projectAPIFixture{
 		db:      db,
 		service: service,
-		handler: httpapi.NewHandler(httpapi.Deps{Projects: service, Logger: logger.Slog()}),
+		handler: newAPIHandler(httpapi.Deps{Projects: service, Logger: logger.Slog()}),
 	}
 }
 
@@ -188,7 +189,7 @@ func runProjectAPICreateRejectsInvalidInput(t *testrunner.Context) {
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s: 应返回 400，实际 %d: %s", name, recorder.Code, recorder.Body.String())
 		}
-		assertErrorCode(t, recorder, httpapi.CodeInvalidRequest)
+		assertErrorCode(t, recorder, apikit.CodeInvalidRequest)
 	}
 }
 
@@ -216,7 +217,7 @@ func runProjectAPICreateRejectsDuplicateID(t *testrunner.Context) {
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("重复标识应返回 409，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	assertErrorCode(t, recorder, httpapi.CodeConflict)
+	assertErrorCode(t, recorder, apikit.CodeConflict)
 }
 
 func runProjectAPIUnknownProjectReturnsNotFound(t *testrunner.Context) {
@@ -228,7 +229,7 @@ func runProjectAPIUnknownProjectReturnsNotFound(t *testrunner.Context) {
 		if record.Code != http.StatusNotFound {
 			t.Fatalf("%s: 应返回 404，实际 %d", target, record.Code)
 		}
-		assertErrorCode(t, record, httpapi.CodeNotFound)
+		assertErrorCode(t, record, apikit.CodeNotFound)
 	}
 	update := fixture.send(t, http.MethodPut, httpapi.PathProjects+"/missing", map[string]any{
 		"name":           "示例",
@@ -294,7 +295,7 @@ func runProjectAPIWithoutServiceReportsUnavailable(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造日志器失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog()})
 	request := httptest.NewRequest(http.MethodGet, httpapi.PathProjects, nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
@@ -337,7 +338,7 @@ func runProjectAPITaskCreationRequiresProject(t *testrunner.Context) {
 // assertErrorCode 校验统一错误响应中的错误代码。
 func assertErrorCode(t *testrunner.Context, recorder *httptest.ResponseRecorder, expected string) {
 	t.Helper()
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v: %s", err, recorder.Body.String())
 	}
@@ -486,7 +487,7 @@ func runProjectAPIDefaultHostRejectsUnknownHost(t *testrunner.Context) {
 	if created.Code != http.StatusBadRequest {
 		t.Fatalf("不存在的执行节点应返回 400，实际 %d: %s", created.Code, created.Body.String())
 	}
-	assertErrorCode(t, created, httpapi.CodeInvalidRequest)
+	assertErrorCode(t, created, apikit.CodeInvalidRequest)
 	if detail := fixture.send(
 		t,
 		http.MethodGet,

@@ -48,7 +48,7 @@ func newRequirementDeleteFixture(t *testrunner.Context) *requirementDeleteFixtur
 	return &requirementDeleteFixture{
 		requirementAPIFixture: base,
 		coordination:          coordination,
-		handler:               httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: service}),
+		handler:               newAPIHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: service}),
 		service:               service,
 	}
 }
@@ -294,7 +294,7 @@ func runRequirementAPIDeleteUnavailableWithoutCoordination(t *testrunner.Context
 	if err != nil {
 		t.Fatalf("构造需求服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: service})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: service})
 	recorder := f.send(t, handler, http.MethodDelete, requirementPath(result.Requirement.ID.String()), nil)
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("缺少协调器应返回 503，实际 %d，响应体 %s", recorder.Code, recorder.Body.String())
@@ -335,7 +335,7 @@ func runRequirementAPIDeleteReportsPersistenceFailure(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造失败存储的需求服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: broken})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: broken})
 	recorder := f.send(t, handler, http.MethodDelete, requirementPath(result.Requirement.ID.String()), nil)
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("持久化失败应返回 500，实际 %d，响应体 %s", recorder.Code, recorder.Body.String())
@@ -366,7 +366,7 @@ func runRequirementAPIDeleteReportsEventFailure(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造失败存储的需求服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: broken})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog(), Requirement: broken})
 	recorder := f.send(t, handler, http.MethodDelete, requirementPath(result.Requirement.ID.String()), nil)
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("事件写入失败应返回 500，实际 %d，响应体 %s", recorder.Code, recorder.Body.String())

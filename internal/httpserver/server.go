@@ -154,7 +154,6 @@ func New(options Options) (*Server, error) {
 	// 等到连接自身超时。信号在 Shutdown 开始时关闭，推送循环据此立即结束。
 	streamShutdown := make(chan struct{})
 	deps := httpapi.Deps{
-		Shutdown:          streamShutdown,
 		Roles:             options.Roles,
 		Projects:          options.Projects,
 		Overview:          options.Overview,

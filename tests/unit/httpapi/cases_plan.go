@@ -20,6 +20,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -210,7 +211,7 @@ func newPlanAPIFixture(t *testrunner.Context, finalText string) *planAPIFixture 
 	return &planAPIFixture{
 		db:      db,
 		service: service,
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			Tasks:    tasks,
 			Workflow: service,
 			Logger:   logger.Slog(),
@@ -342,9 +343,9 @@ func runPlanPathNotSwallowedByTaskHandler(t *testrunner.Context) {
 	fixture := newPlanAPIFixture(t, validPlanAPIText)
 	recorder := fixture.do(t, http.MethodPost, fixture.planPath(), httpapi.PlanRequest{})
 	// 关键点：响应必须来自计划接口（成功或业务错误），而不是"接口不存在"的 404。
-	var parsed httpapi.ErrorResponse
+	var parsed apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &parsed); err == nil {
-		if parsed.Error.Code == httpapi.CodeNotFound {
+		if parsed.Error.Code == apikit.CodeNotFound {
 			t.Fatalf("plan 路径被误判为不存在的接口: %s", recorder.Body.String())
 		}
 	}

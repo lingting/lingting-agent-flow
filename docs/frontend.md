@@ -33,12 +33,21 @@
 
 ## 3. API 调用
 
-- 所有请求必须经由 `lingting-agent-flow-ui/src/lib/api/` 的统一客户端发出；页面不得直接调用 `fetch`，
-  也不得各自解析 JSON 或错误。
+- 所有请求必须经由生成 SDK `@agentflow/api` 发出：唯一客户端实例在
+  `lingting-agent-flow-ui/src/lib/api-client.ts`（导出 `api`），页面与 Hooks 从 SDK 取接口、类型与
+  `ApiError`，不得直接调用 `fetch`，也不得各自解析 JSON 或错误。
+- 不得在前端重新定义服务端 Request / Response 类型，也不得维护手写 Endpoint / Path 清单；路径、参数
+  与类型一律来自 SDK（`make gen` 由 Go Handler 生成）。
 - 源码固定使用同源相对 API 路径（例如 `/api/v1/health`），禁止在生产构建中硬编码 `localhost`、开发
   端口、局域网 IP 或后端完整 URL。
 - 连接状态只能来自真实健康检查响应，禁止使用固定假数据；首次检查完成前不得显示已连接。连接指示器
-  只表示 AgentFlow HTTP API 的可用性，不得表达为 SSH、Docker、远程机器或 Pi Agent 已连接。
+  只表示 AgentFlow HTTP API 的可用性，不得表达为 SSH、Docker、远程机器或 Pi Agent 已连接。连接状态的
+  React 侧状态机在 `src/lib/api-connection/`，健康检查调用的是 `api.health.check`。
+- 服务端枚举在 SDK 中是 `string`：展示层需要的"已知取值 → 中文标签"映射由消费模块本地声明联合类型，
+  未知取值必须原样展示并给出兜底文案，不得映射成成功或失败。
+- 长耗时接口（启动、执行、规划分析、环境构建等远程副作用）必须显式传
+  `src/lib/api-client.ts` 的 `LONG_RUNNING_CALL_OPTIONS`（`timeoutMs: 0`），不得依赖 SDK 默认 10 秒超时：
+  默认值会让远程操作在 10 秒后被中断，留下"未知状态"现场。
 
 ## 4. 开发模式
 
@@ -107,8 +116,8 @@ src/pages/planning/
 
 ### 8.2 API 接入
 
-- 规划接口集中在 `src/lib/api/planning.ts`（会话、消息、方案版本、`analysis`、`analysis/retry`、
-  `abandon`），经 `src/lib/api/index.ts` 统一导出，页面不直接调用 `fetch`。
+- 规划接口来自 SDK 的 `planningSession` / `planningAnalysis` / `requirement` 资源分组（会话、消息、
+  方案版本、`analyze`、`retryAnalysis`、`abandon`），页面不直接调用 `fetch`，也不拼路径。
 - `POST .../analysis` 与 `POST .../analysis/retry` 是同步长请求：显式使用 `timeoutMs: 0`，且不传
   调用方取消信号，页面卸载不会取消仍在服务端执行的模型调用。
 - 错误分类沿用统一 `ApiError`：`409` 表示执行权或状态冲突，`503` 表示规划能力不可用，网络中断与
@@ -141,7 +150,7 @@ M5 交付两块前端能力：项目页的执行面板，以及独立的需求�
 ### 9.1 结构
 
 ```text
-src/lib/api/projectExecution.ts             项目执行、项目任务与需求进度接口（统一客户端）
+@agentflow/api 的 projectExecution / requirementProgress 分组   项目执行、项目任务与需求进度接口
 src/pages/projects/
 ├── ProjectExecutionPanel.tsx               抽屉：执行状态、开始/停止、按顺序的任务列表
 ├── projectExecution.ts                     状态与阻塞原因的展示映射（未知取值原样展示）

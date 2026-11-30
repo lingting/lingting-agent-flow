@@ -8,10 +8,7 @@
 # 类型化 API 生成产物：不入库（D4），由 make gen 生成。
 # Go 侧整目录都是生成物；TS 侧只有 *.gen.ts 与 gen.manifest 是生成物，运行时（client.ts /
 # stream.ts / index.ts）、package.json 与 tsconfig.json 手写入库。
-/packages/sdk-go/apiroutes/
-/packages/sdk-ts/src/*.gen.ts
-/packages/sdk-ts/src/gen.manifest
-/packages/sdk-ts/node_modules/
+/packages
 
 
 # CI 测试产物目录（仅 CI 把 TMPDIR 指向这里，本地不会产生）

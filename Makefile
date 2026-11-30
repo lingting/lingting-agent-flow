@@ -144,4 +144,8 @@ run: serve
 clean:
 	rm -rf bin $(RELEASE_DIR)
 
-check: fmt-check vet build
+# check 是本地静态门禁入口：格式、静态检查、生成物一致性与编译，不执行任何测试。
+#
+# gen-check 必须在 build 之前：产物不入库，源码改过却产不出当前产物时应当在这里失败，
+# 而不是让下游 Job 用上一份生成物继续编译。
+check: fmt-check vet gen-check build

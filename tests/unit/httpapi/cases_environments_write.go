@@ -16,6 +16,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -159,7 +160,7 @@ func newEnvironmentWriteFixture(t *testrunner.Context) *environmentWriteFixture 
 		baseRef:     baseRef,
 		builder:     builder,
 		db:          db,
-		handler:     httpapi.NewHandler(httpapi.Deps{Environments: queries, EnvironmentWrites: writer, EnvironmentBuilds: builder, Logger: logger.Slog()}),
+		handler:     newAPIHandler(httpapi.Deps{Environments: queries, EnvironmentWrites: writer, EnvironmentBuilds: builder, Logger: logger.Slog()}),
 		host:        writeEnvironmentHost(t, ctx, db),
 		languageRef: languageRef,
 		writer:      writer,
@@ -192,7 +193,7 @@ func (f *environmentWriteFixture) doJSON(
 // errorCode 解析统一错误响应中的错误码。
 func errorCode(t *testrunner.Context, body string) string {
 	t.Helper()
-	var payload httpapi.ErrorResponse
+	var payload apikit.ErrorResponse
 	if err := json.Unmarshal([]byte(body), &payload); err != nil {
 		t.Fatalf("解析错误响应失败: %v，响应: %s", err, body)
 	}
@@ -287,25 +288,25 @@ func runCreateVersionMapsServiceErrors(t *testrunner.Context) {
 			name:   "节点不存在",
 			err:    app.ErrEnvironmentHostNotFound,
 			status: http.StatusNotFound,
-			code:   httpapi.CodeNotFound,
+			code:   apikit.CodeNotFound,
 		},
 		{
 			name:   "版本写入冲突",
 			err:    storage.ErrConflict,
 			status: http.StatusConflict,
-			code:   httpapi.CodeConflict,
+			code:   apikit.CodeConflict,
 		},
 		{
 			name:   "节点未通过预检",
 			err:    app.ErrHostValidationUnavailable,
 			status: http.StatusPreconditionFailed,
-			code:   httpapi.CodePreconditionFailed,
+			code:   apikit.CodePreconditionFailed,
 		},
 		{
 			name:   "父基础版本不可用",
 			err:    errors.New("父基础环境版本尚未构建成功"),
 			status: http.StatusInternalServerError,
-			code:   httpapi.CodeInternal,
+			code:   apikit.CodeInternal,
 		},
 	}
 	for _, testCase := range cases {
@@ -436,7 +437,7 @@ func runBuildSubmitReportsAcceptedOnly(t *testrunner.Context) {
 	if status != http.StatusConflict {
 		t.Fatalf("重复构建应返回 409，实际 %d，响应: %s", status, response)
 	}
-	if code := errorCode(t, response); code != httpapi.CodeEnvironmentBuildInProgress {
+	if code := errorCode(t, response); code != apikit.CodeEnvironmentBuildInProgress {
 		t.Fatalf("重复构建错误码不符: %s", code)
 	}
 }
@@ -455,35 +456,35 @@ func runBuildSubmitValidation(t *testrunner.Context) {
 			name:   "版本号为 0",
 			body:   `{"host_id":"` + fixture.host.ID.String() + `","version":0}`,
 			status: http.StatusBadRequest,
-			code:   httpapi.CodeInvalidRequest,
+			code:   apikit.CodeInvalidRequest,
 		},
 		{
 			name:   "节点标识为空",
 			body:   `{"host_id":"","version":1}`,
 			err:    app.ErrEnvironmentInvalidInput,
 			status: http.StatusBadRequest,
-			code:   httpapi.CodeInvalidRequest,
+			code:   apikit.CodeInvalidRequest,
 		},
 		{
 			name:   "版本不存在",
 			body:   `{"host_id":"` + fixture.host.ID.String() + `","version":9}`,
 			err:    app.ErrEnvironmentVersionNotFound,
 			status: http.StatusNotFound,
-			code:   httpapi.CodeNotFound,
+			code:   apikit.CodeNotFound,
 		},
 		{
 			name:   "节点未通过预检",
 			body:   `{"host_id":"` + fixture.host.ID.String() + `","version":1}`,
 			err:    app.ErrHostValidationUnavailable,
 			status: http.StatusPreconditionFailed,
-			code:   httpapi.CodePreconditionFailed,
+			code:   apikit.CodePreconditionFailed,
 		},
 		{
 			name:   "构建服务已停止",
 			body:   `{"host_id":"` + fixture.host.ID.String() + `","version":1}`,
 			err:    app.ErrEnvironmentBuildStopped,
 			status: http.StatusServiceUnavailable,
-			code:   httpapi.CodeEnvironmentUnavailable,
+			code:   apikit.CodeEnvironmentUnavailable,
 		},
 	}
 	for _, testCase := range cases {
@@ -570,7 +571,7 @@ func runBuildStatusReportsRealOutcome(t *testrunner.Context) {
 	if status != http.StatusInternalServerError {
 		t.Fatalf("构建失败应返回 500，实际 %d，响应: %s", status, body)
 	}
-	if code := errorCode(t, body); code != httpapi.CodeEnvironmentBuildFailed {
+	if code := errorCode(t, body); code != apikit.CodeEnvironmentBuildFailed {
 		t.Fatalf("构建失败错误码不符: %s", code)
 	}
 	if !strings.Contains(body, "退出码 1") {
@@ -581,7 +582,7 @@ func runBuildStatusReportsRealOutcome(t *testrunner.Context) {
 	if status != http.StatusInternalServerError {
 		t.Fatalf("构建结果不确定应返回 500，实际 %d，响应: %s", status, body)
 	}
-	if code := errorCode(t, body); code != httpapi.CodeEnvironmentBuildUncertain {
+	if code := errorCode(t, body); code != apikit.CodeEnvironmentBuildUncertain {
 		t.Fatalf("构建结果不确定错误码不符: %s", code)
 	}
 }
@@ -635,7 +636,7 @@ func runBuildLogNeverAcceptsPaths(t *testrunner.Context) {
 	if status != http.StatusNotFound {
 		t.Fatalf("日志缺失应返回 404，实际 %d，响应: %s", status, body)
 	}
-	if code := errorCode(t, body); code != httpapi.CodeNotFound {
+	if code := errorCode(t, body); code != apikit.CodeNotFound {
 		t.Fatalf("日志缺失错误码不符: %s", code)
 	}
 }
@@ -757,7 +758,7 @@ func runEnvironmentWriteEndpointsRequireAssembly(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造日志器失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog()})
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(
 		http.MethodPost,
@@ -768,7 +769,7 @@ func runEnvironmentWriteEndpointsRequireAssembly(t *testrunner.Context) {
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("未装配环境管理服务时应返回 503，实际 %d", recorder.Code)
 	}
-	if code := errorCode(t, recorder.Body.String()); code != httpapi.CodeEnvironmentUnavailable {
+	if code := errorCode(t, recorder.Body.String()); code != apikit.CodeEnvironmentUnavailable {
 		t.Fatalf("错误码不符: %s", code)
 	}
 }

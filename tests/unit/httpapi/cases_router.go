@@ -10,11 +10,37 @@ import (
 	"github.com/lingting/agentflow/internal/httpapi"
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
+	"github.com/lingting/agentflow/packages/sdk-go/apiroutes"
 )
+
+// newAPIHandler 构造被测 API 处理器：把依赖装配、类型化 Handler 与生成路由接起来。
+//
+// 生产装配点是 internal/httpserver：它构造 Deps、调用 NewHandlers，再通过 Deps.MountRoutes
+// 挂上生成的路由注册。用例必须走同一条链路，否则业务请求会落到 404 兜底上——那验证的
+// 是"没有注册任何路由"，不是接口行为。
+func newAPIHandler(deps httpapi.Deps) http.Handler {
+	return newAPIHandlerWithShutdown(deps, nil)
+}
+
+// newAPIHandlerWithShutdown 在 newAPIHandler 之上注入流式响应的关闭信号。
+//
+// shutdown 为 nil 时等同于没有关闭信号：语义与生产环境"服务未开始关闭"一致。
+func newAPIHandlerWithShutdown(deps httpapi.Deps, shutdown <-chan struct{}) http.Handler {
+	handlers := httpapi.NewHandlers(deps)
+	deps.MountRoutes = func(mux *http.ServeMux) {
+		apiroutes.Register(mux, handlers, apikit.Options{
+			Logger:   deps.Logger,
+			Shutdown: shutdown,
+			Errors:   httpapi.NewErrorTable(),
+		})
+	}
+	return httpapi.NewHandler(deps)
+}
 
 // newHandler 构造被测 API 处理器；store 为 nil 时健康检查应报告数据库不可用。
 func newHandler(store storage.Store) http.Handler {
-	return httpapi.NewHandler(httpapi.Deps{
+	return newAPIHandler(httpapi.Deps{
 		Health: app.NewHealthService(store),
 		SystemInfo: func() app.SystemInfo {
 			return app.SystemInfo{
@@ -107,10 +133,10 @@ func runUnknownAPIPathReturnsJSONNotFound(t *testrunner.Context) {
 	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
 		t.Fatalf("错误响应应为 JSON，实际 %q", got)
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	decodeBody(t, recorder, &body)
-	if body.Error.Code != httpapi.CodeNotFound {
-		t.Fatalf("错误代码应为 %q，实际 %q", httpapi.CodeNotFound, body.Error.Code)
+	if body.Error.Code != apikit.CodeNotFound {
+		t.Fatalf("错误代码应为 %q，实际 %q", apikit.CodeNotFound, body.Error.Code)
 	}
 	if body.Error.Message == "" {
 		t.Fatal("错误响应应包含面向用户的说明")
@@ -129,10 +155,10 @@ func runUnsupportedMethodReturnsJSONError(t *testrunner.Context) {
 	if got := recorder.Header().Get("Allow"); got != "GET, HEAD" {
 		t.Fatalf("Allow 头应为 \"GET, HEAD\"，实际 %q", got)
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	decodeBody(t, recorder, &body)
-	if body.Error.Code != httpapi.CodeMethodNotAllowed {
-		t.Fatalf("错误代码应为 %q，实际 %q", httpapi.CodeMethodNotAllowed, body.Error.Code)
+	if body.Error.Code != apikit.CodeMethodNotAllowed {
+		t.Fatalf("错误代码应为 %q，实际 %q", apikit.CodeMethodNotAllowed, body.Error.Code)
 	}
 }
 
@@ -165,16 +191,16 @@ func runAPIRootReturnsJSONError(t *testrunner.Context) {
 		if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "application/json") {
 			t.Fatalf("%s 应返回 JSON，实际 %q", path, recorder.Header().Get("Content-Type"))
 		}
-		var body httpapi.ErrorResponse
+		var body apikit.ErrorResponse
 		decodeBody(t, recorder, &body)
-		if body.Error.Code != httpapi.CodeNotFound {
-			t.Fatalf("%s 错误代码应为 %q，实际 %q", path, httpapi.CodeNotFound, body.Error.Code)
+		if body.Error.Code != apikit.CodeNotFound {
+			t.Fatalf("%s 错误代码应为 %q，实际 %q", path, apikit.CodeNotFound, body.Error.Code)
 		}
 	}
 }
 
 func runHealthWithoutServiceReportsUnavailable(t *testrunner.Context) {
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		SystemInfo: func() app.SystemInfo { return app.SystemInfo{} },
 	})
 	recorder := do(t, handler, http.MethodGet, httpapi.PathHealth)
@@ -182,10 +208,10 @@ func runHealthWithoutServiceReportsUnavailable(t *testrunner.Context) {
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("缺少健康检查服务时应返回 503，实际 %d", recorder.Code)
 	}
-	var body httpapi.ErrorResponse
+	var body apikit.ErrorResponse
 	decodeBody(t, recorder, &body)
-	if body.Error.Code != httpapi.CodeInternal {
-		t.Fatalf("错误代码应为 %q，实际 %q", httpapi.CodeInternal, body.Error.Code)
+	if body.Error.Code != apikit.CodeInternal {
+		t.Fatalf("错误代码应为 %q，实际 %q", apikit.CodeInternal, body.Error.Code)
 	}
 }
 

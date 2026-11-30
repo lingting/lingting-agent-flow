@@ -19,6 +19,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -284,7 +285,7 @@ func newWorkflowAPIFixture(t *testrunner.Context) *workflowAPIFixture {
 	if err != nil {
 		t.Fatalf("构造执行记录服务失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		Health:           app.NewHealthService(db),
 		SystemInfo:       func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 		Tasks:            tasks,
@@ -399,16 +400,18 @@ func runExecuteAndValidateAPIVerificationFailedReturns500(t *testrunner.Context)
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("期望 500，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeExecutionFailed {
+	if response.Error.Code != apikit.CodeExecutionFailed {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	// 执行已经真实发生：失败响应必须带上结构化执行事实，而不是只给一条错误消息。
-	facts := response.OperationResult
-	if facts == nil {
+	// operation_result 在统一错误结构里是运行期载荷（any）：本接口的载荷类型由 Handler
+	// 声明，用例按同一类型读取，不对字段内容做任何猜测。
+	facts, ok := response.OperationResult.(*httpapi.ExecuteAndValidateStepResponse)
+	if !ok || facts == nil {
 		t.Fatalf("闭环已产生执行结果时失败响应必须携带 operation_result")
 	}
 	if facts.Verified {
@@ -458,12 +461,12 @@ func runExecuteAndValidateAPIDeveloperFailureReturns500(t *testrunner.Context) {
 		t.Fatalf("开发失败后不应执行任何检查命令: %d", fixture.port.execCalls)
 	}
 	// 开发失败同样是真实执行：结构化事实必须保留，但验证没有被发起。
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	facts := response.OperationResult
-	if facts == nil {
+	facts, ok := response.OperationResult.(*httpapi.ExecuteAndValidateStepResponse)
+	if !ok || facts == nil {
 		t.Fatalf("开发阶段已执行时失败响应必须携带 operation_result")
 	}
 	if facts.ValidationRan {
@@ -500,11 +503,11 @@ func runExecuteAndValidateAPINotFound(t *testrunner.Context) {
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("期望 404，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeNotFound {
+	if response.Error.Code != apikit.CodeNotFound {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	if response.OperationResult != nil {
@@ -535,11 +538,11 @@ func runExecuteAndValidateAPIConflict(t *testrunner.Context) {
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("期望 409，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeConflict {
+	if response.Error.Code != apikit.CodeConflict {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	if response.OperationResult != nil {
@@ -567,11 +570,11 @@ func runExecuteAndValidateAPIInvalidConfigReturns400(t *testrunner.Context) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("期望 400，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeInvalidRequest {
+	if response.Error.Code != apikit.CodeInvalidRequest {
 		t.Fatalf("错误代码不符: %s", response.Error.Code)
 	}
 	if response.OperationResult != nil {
@@ -776,11 +779,11 @@ func runRepairCycleEligibilityAPINotFound(t *testrunner.Context) {
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("%s 期望 404，实际 %d: %s", name, recorder.Code, recorder.Body.String())
 		}
-		var response httpapi.ErrorResponse
+		var response apikit.ErrorResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 			t.Fatalf("%s 解析错误响应失败: %v", name, err)
 		}
-		if response.Error.Code != httpapi.CodeNotFound {
+		if response.Error.Code != apikit.CodeNotFound {
 			t.Fatalf("%s 错误代码不符: %s", name, response.Error.Code)
 		}
 	}

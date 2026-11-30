@@ -25,6 +25,7 @@ import (
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/lingting/agentflow/internal/httpapi"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -425,7 +426,7 @@ func (p *serverProcess) failure(
 	if status == http.StatusOK {
 		t.Fatalf("%s %s 期望失败，实际返回 200，响应体 %s", method, path, content)
 	}
-	var payload httpapi.ErrorResponse
+	var payload apikit.ErrorResponse
 	if decodeErr := json.Unmarshal([]byte(content), &payload); decodeErr != nil {
 		t.Fatalf("解析 %s %s 错误响应失败: %v，响应体 %s", method, path, decodeErr, content)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -70,13 +71,12 @@ func newHistoryAPIFixture(t *testrunner.Context) *historyAPIFixture {
 	}
 	shutdown := make(chan struct{})
 	fixture.shutdown = shutdown
-	fixture.handler = httpapi.NewHandler(httpapi.Deps{
+	fixture.handler = newAPIHandlerWithShutdown(httpapi.Deps{
 		Health:     app.NewHealthService(db),
 		SystemInfo: func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 		Tasks:      tasks,
 		History:    history,
-		Shutdown:   shutdown,
-	})
+	}, shutdown)
 	return fixture
 }
 
@@ -264,9 +264,9 @@ func runListEventsRejectsUnknownTask(t *testrunner.Context) {
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("不存在的任务应返回 404，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	decodeBody(t, recorder, &response)
-	if response.Error.Code != httpapi.CodeNotFound {
+	if response.Error.Code != apikit.CodeNotFound {
 		t.Fatalf("错误码不符: %s", response.Error.Code)
 	}
 }
@@ -418,9 +418,9 @@ func runTaskEventStreamRejectsNonGetMethod(t *testrunner.Context) {
 	if allow := recorder.Header().Get("Allow"); allow != "GET" {
 		t.Fatalf("405 响应必须声明只允许 GET，实际 Allow=%q", allow)
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	decodeBody(t, recorder, &response)
-	if response.Error.Code != httpapi.CodeMethodNotAllowed {
+	if response.Error.Code != apikit.CodeMethodNotAllowed {
 		t.Fatalf("错误码不符: %s", response.Error.Code)
 	}
 }
@@ -443,9 +443,9 @@ func runTaskEventStreamRejectsInvalidCursor(t *testrunner.Context) {
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("游标 %q 应返回 400，实际 %d: %s", query, recorder.Code, recorder.Body.String())
 		}
-		var response httpapi.ErrorResponse
+		var response apikit.ErrorResponse
 		decodeBody(t, recorder, &response)
-		if response.Error.Code != httpapi.CodeInvalidRequest {
+		if response.Error.Code != apikit.CodeInvalidRequest {
 			t.Fatalf("游标 %q 的错误码不符: %s", query, response.Error.Code)
 		}
 	}
@@ -457,9 +457,9 @@ func runTaskEventStreamRejectsUnknownTask(t *testrunner.Context) {
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("不存在的任务应返回 404，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	decodeBody(t, recorder, &response)
-	if response.Error.Code != httpapi.CodeNotFound {
+	if response.Error.Code != apikit.CodeNotFound {
 		t.Fatalf("错误码不符: %s", response.Error.Code)
 	}
 }
@@ -1261,7 +1261,7 @@ func runListRepairCyclesRejectsUnknownTargets(t *testrunner.Context) {
 
 func runHistoryEndpointsUnavailableWithoutService(t *testrunner.Context) {
 	fixture := newHistoryAPIFixture(t)
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		Health:     app.NewHealthService(fixture.db),
 		SystemInfo: func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 	})

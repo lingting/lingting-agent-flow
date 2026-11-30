@@ -19,6 +19,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -302,7 +303,7 @@ func newStartAPIFixture(t *testrunner.Context, store *startAPITaskStore) *startA
 		}
 	})
 	return &startAPIFixture{
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			TaskLaunch: service,
 			Logger:     logger.Slog(),
 		}),
@@ -423,12 +424,12 @@ func runStartAPIMapsWorkspaceNotPersisted(t *testrunner.Context) {
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("未落库应返回 500，实际 %d: %s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if response.Error.Code != httpapi.CodeExecutionNotPersisted {
-		t.Fatalf("错误码应为 %s，实际 %s", httpapi.CodeExecutionNotPersisted, response.Error.Code)
+	if response.Error.Code != apikit.CodeExecutionNotPersisted {
+		t.Fatalf("错误码应为 %s，实际 %s", apikit.CodeExecutionNotPersisted, response.Error.Code)
 	}
 }
 
@@ -478,7 +479,7 @@ func runStartAPIWithoutServiceReturns503(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造日志器失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog()})
 	request := httptest.NewRequest(
 		http.MethodPost,
 		httpapi.PathTasks+"/"+domain.NewID().String()+"/start",
@@ -517,7 +518,7 @@ func runStartAPIMapsPrerequisiteError(t *testrunner.Context) {
 			t.Errorf("停止启动服务失败: %v", stopErr)
 		}
 	})
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		TaskLaunch: service,
 		Logger:     logger.Slog(),
 	})

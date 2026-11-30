@@ -140,7 +140,7 @@ func retryAPIHandler(
 	if err != nil {
 		t.Fatalf("构造任务重试服务失败: %v", err)
 	}
-	return httpapi.NewHandler(httpapi.Deps{
+	return newAPIHandler(httpapi.Deps{
 		TaskRetry: retry,
 		Logger:    logger.Slog(),
 	})
@@ -302,7 +302,7 @@ func runRetryAPIUnavailableWithoutService(t *testrunner.Context) {
 	if err != nil {
 		t.Fatalf("构造日志器失败: %v", err)
 	}
-	handler := httpapi.NewHandler(httpapi.Deps{Logger: logger.Slog()})
+	handler := newAPIHandler(httpapi.Deps{Logger: logger.Slog()})
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(
 		http.MethodPost,

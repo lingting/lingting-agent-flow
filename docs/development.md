@@ -79,7 +79,9 @@ go mod tidy
 ## 常用命令
 
 ```bash
-make fmt          # gofmt -w cmd internal tests
+make gen          # 生成类型化 API 产物：Go 路由注册 + TypeScript SDK（产物不入库）
+make gen-check    # 核验磁盘上的生成物与当前源码一致，不写盘
+make fmt          # gofmt -w cmd internal tests packages
 make fmt-check    # 列出未格式化的文件
 make vet          # go vet ./...
 make test         # 全部普通 Case（等价于 make test-cases TEST_KIND=normal）
@@ -96,9 +98,13 @@ make release      # 单文件生产构建：前端构建 + Go 编译
 make run          # go run ./cmd/agentflow server
 make web-dev      # 前端开发服务器（另开终端运行 make serve）
 make serve        # 统一服务入口（API + 内嵌页面 + 后台服务）
-make check        # fmt-check + vet + build
+make check        # fmt-check + vet + gen-check + build
 ```
 
+**生成产物不入库**：`packages/sdk-go/apiroutes/` 与 `packages/sdk-ts/src/*.gen.ts` 由 `make gen` 从 Go
+Handler 生成，不进版本库。因此 `make fmt` / `fmt-check` / `vet` / `build` / `serve` / `web-install` /
+`release` 全部以 `gen` 为前置；`make check` 另外包含 `gen-check`，源码改过却产不出当前产物时直接失败。
+全新检出的仓库不能直接 `go build ./...` 或 `pnpm install`，先跑一次 `make gen`。
 `make test` 就是 `make test-cases`：全部普通 Case（本机集成、CLI E2E、执行器自检、前端与 unit 面）
 都由统一执行器 `agentflow-test` 执行。仓库里没有 `_test.go`，因此不存在 `go test` 入口。
 真实设备分组不在 `make test` 内：它需要真实 Pi、SSH 主机与远程 Docker，只能由 `make test-real`
@@ -112,7 +118,8 @@ make check        # fmt-check + vet + build
 不依赖 Make 时可以直接使用底层命令：
 
 ```bash
-gofmt -w cmd internal tests
+go run ./cmd/agentflow-gen       # 先补上生成产物，否则下面的 go build 会失败
+gofmt -w cmd internal tests packages
 go vet ./...
 go build -o bin/agentflow-test ./cmd/agentflow-test
 bin/agentflow-test integration-local-...
@@ -137,6 +144,9 @@ pnpm test                 # 单元测试（vp test run；本机开发入口，�
 pnpm check                # vp fmt && vp lint --fix && tsc --noEmit
 pnpm exec playwright test # 单独跑浏览器用例：dev server 需自行启动（执行器的 frontend 分组会自动启动）
 ```
+
+前端以 `workspace:*` 引用 `../packages/sdk-ts`（`@agentflow/api`）：该目录是生成产物，`pnpm install`
+之前必须先在仓库根目录跑 `make gen`（或 `make web-install`，它已前置 `gen`）。
 
 服务侧命令在仓库根目录执行：
 
@@ -233,8 +243,8 @@ make release                                         # 单文件生产构建：�
 6. 恢复逻辑必须继续依据数据库事实：新增恢复路径同样不得重放 Pi 调用，也不得抢占仍在推进的现场。
 7. 编排器实现了 `Name/Start/Stop` 并注册进 `internal/lifecycle`：新增后台协程必须挂在它下面，Server
    关闭时会先停止新请求，再等待在途工作收敛。
-8. 新增接口路径必须落在 `/api/v1/tasks/{taskID}/` 之下，并在 `router.go` 的 `isWorkflowPath` 中登记；
-   否则会被任务处理器当作未知子路径返回 404。
+8. 新增接口不写路由表：在类型化 Handler 上声明 `@api <Method> <Path>`，再跑 `make gen` 生成注册代码
+   与 TypeScript SDK。重复 `Method + Path`、占位符与 Path 参数不匹配都会在生成期直接失败。
 9. 不要在 CLI 里重新装配执行栈：`internal/workflow` 引擎包已移除，任务执行只存在于
    `agentflow server` 的 `app.TaskWorkflowService` 中；`agentflow task run` 是 HTTP 客户端，新增执行
    参数同样只能通过 `POST .../execute-workflow` 的请求体表达。
@@ -259,8 +269,8 @@ make release                                         # 单文件生产构建：�
    所属任务仍有未结束执行时不抢占、写入带状态前置条件」。
 7. 启动服务实现 `Name/Start/Stop` 并注册进 `internal/lifecycle`，注册顺序在任务级编排器之后；新增后台
    协程必须挂在它下面，Server 关闭时先停止新启动请求。
-8. 新增路径必须落在 `/api/v1/tasks/{taskID}/` 之下，并在 `router.go` 中先于任务处理器判定，否则会被
-   当作未知子路径返回 404；`isTaskLaunchPath` 的判定必须早于任务服务可用性检查。
+8. 新增路径同样只靠 `@api` 声明 + `make gen`：依赖可用性与路径取值的判定顺序由生成路由运行时统一
+   承担（依赖可用性 → 路径取值 → 方法判定），不需要、也不允许再手工调整判定先后。
 9. 不要在 CLI 里重新装配执行栈：`agentflow task start` 只是 HTTP 客户端，新增执行参数只能通过
    `POST .../start` 的请求体表达。
 

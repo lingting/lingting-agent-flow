@@ -100,6 +100,12 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      # 生成产物不入库（D4）：任何 go build / tsc 之前都必须先生成。这里同时证明
+      # "当前源码能重新产出当前产物"——产物与源码不一致时 gen-check 直接失败。
+      - name: 生成类型化 API 产物
+        run: make gen
+      - name: 核验生成产物与源码一致
+        run: make gen-check
       - name: 格式、静态检查与编译
         id: static
         run: bash .github/scripts/check-go-static.sh
@@ -128,6 +134,9 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      # go list ./... 会遍历 packages/sdk-go/apiroutes：生成产物不入库，必须先补上。
+      - name: 生成类型化 API 产物
+        run: make gen
       # 清单已没有 Go 测试分组，因此只声明普通 Case kind：新增 kind 却没有对应 Job 同样算遗漏。
       - name: 核验测试分组覆盖
         id: groups
@@ -154,6 +163,9 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      # run-cases.sh 会 go build ./cmd/agentflow-test：生成产物不入库，必须先补上。
+      - name: 生成类型化 API 产物
+        run: make gen
       - name: 执行单元用例
         id: cases
         run: bash .github/scripts/run-cases.sh --kind unit --artifact-dir "$TEST_ARTIFACT_ROOT/cases-unit" --parallel 4
@@ -188,6 +200,8 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      - name: 生成类型化 API 产物
+        run: make gen
       - name: 执行本机集成用例
         id: cases
         run: bash .github/scripts/run-cases.sh --kind local --artifact-dir "$TEST_ARTIFACT_ROOT/local" --parallel 4
@@ -222,6 +236,8 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      - name: 生成类型化 API 产物
+        run: make gen
       - name: 执行 CLI 端到端用例
         id: cases
         run: bash .github/scripts/run-cases.sh --kind e2e --artifact-dir "$TEST_ARTIFACT_ROOT/e2e" --parallel 4
@@ -330,6 +346,9 @@ jobs:
           node-version-file: lingting-agent-flow-ui/package.json
           cache: pnpm
           cache-dependency-path: lingting-agent-flow-ui/pnpm-lock.yaml
+      # 前端以 workspace 依赖引用 packages/sdk-ts：成员目录不入库，pnpm install 前必须先补上。
+      - name: 生成类型化 API 产物
+        run: make gen
       - name: 安装前端依赖（复用 pnpm store 缓存）
         working-directory: lingting-agent-flow-ui
         run: pnpm install --frozen-lockfile --prefer-offline
@@ -383,6 +402,8 @@ jobs:
           node-version-file: lingting-agent-flow-ui/package.json
           cache: pnpm
           cache-dependency-path: lingting-agent-flow-ui/pnpm-lock.yaml
+      - name: 生成类型化 API 产物
+        run: make gen
       - name: 安装前端依赖（复用 pnpm store 缓存）
         id: prepare
         working-directory: lingting-agent-flow-ui
@@ -477,6 +498,9 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      # 真实分组同样经由 run-cases.sh 的 go build：生成产物必须先补上。
+      - name: 生成类型化 API 产物
+        run: make gen
       # 现场生成 tests/config/*.yml：这些文件被 .gitignore 忽略，不会被提交或上传。
       # 私钥与 known_hosts 写入 RUNNER_TEMP 下的临时目录，测试结束时随 Runner 销毁；
       # 配置内容与凭据值一律不打印（凭据行的 add-mask 由执行器输出），只报告"哪些文件已生成"。

@@ -14,6 +14,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -67,7 +68,7 @@ func (f *planningAnalysisAPIFixture) handlerWithStore(
 	if err != nil {
 		t.Fatalf("构造日志器失败: %v", err)
 	}
-	return httpapi.NewHandler(httpapi.Deps{
+	return newAPIHandler(httpapi.Deps{
 		PlanningSessions: f.sessions,
 		PlanningAnalysis: analysis,
 		Logger:           logger.Slog(),
@@ -84,8 +85,8 @@ func runPlanningAPIAnalysisPersistenceFailureIsReported(t *testrunner.Context) {
 		t.Fatalf("持久化失败应返回 500，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeExecutionNotPersisted {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodeExecutionNotPersisted, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeExecutionNotPersisted {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodeExecutionNotPersisted, code)
 	}
 	// 响应正文不得包含底层存储细节：只保留脱敏裁剪后的摘要。
 	if body := recorder.Body.String(); strings.Contains(body, "SQL") ||
@@ -189,8 +190,8 @@ func runPlanningAPIAnalysisRetryRejectsRunningAnalysis(t *testrunner.Context) {
 		t.Fatalf("已有执行占用时重试应返回 409，实际 %d，响应体 %s",
 			recorder.Code, recorder.Body.String())
 	}
-	if code := planningErrorCode(t, recorder); code != httpapi.CodeConflict {
-		t.Fatalf("错误代码应为 %s，实际 %s", httpapi.CodeConflict, code)
+	if code := planningErrorCode(t, recorder); code != apikit.CodeConflict {
+		t.Fatalf("错误代码应为 %s，实际 %s", apikit.CodeConflict, code)
 	}
 	if f.agent.calls != 0 {
 		t.Fatalf("冲突的重试不得发起模型调用，实际 %d 次", f.agent.calls)

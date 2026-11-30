@@ -14,10 +14,10 @@ import (
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/docker"
 	"github.com/lingting/agentflow/internal/domain"
-	"github.com/lingting/agentflow/internal/httpapi"
 	"github.com/lingting/agentflow/internal/sshclient"
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 )
 
 // httpStatusConflict 是 409 的具名常量，避免在断言里散落数字。
@@ -413,7 +413,7 @@ func verifyMissingContainerConflict(
 		nil,
 		serverRemoteRequestTimeout,
 	)
-	if status != httpStatusConflict || code != httpapi.CodeConflict {
+	if status != httpStatusConflict || code != apikit.CodeConflict {
 		t.Fatalf("容器不存在时准备运行环境应返回 409 冲突，实际 %d/%s（%s）",
 			status, code, message)
 	}
@@ -448,7 +448,7 @@ func verifyMissingVolumeConflict(
 		nil,
 		serverRemoteRequestTimeout,
 	)
-	if status != httpStatusConflict || code != httpapi.CodeConflict {
+	if status != httpStatusConflict || code != apikit.CodeConflict {
 		t.Fatalf("快照卷不存在时准备运行环境应返回 409 冲突，实际 %d/%s（%s）",
 			status, code, message)
 	}

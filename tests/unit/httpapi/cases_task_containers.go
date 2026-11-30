@@ -14,6 +14,7 @@ import (
 	"github.com/lingting/agentflow/internal/httpapi"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -146,7 +147,7 @@ func newContainerDisposalFixture(t *testrunner.Context) *containerDisposalFixtur
 	}
 
 	fixture.containers = &fakeDisposalContainers{fallbackStore: db}
-	fixture.handler = httpapi.NewHandler(httpapi.Deps{
+	fixture.handler = newAPIHandler(httpapi.Deps{
 		Health:         app.NewHealthService(db),
 		SystemInfo:     func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 		Tasks:          codeSaveTestTaskService(t, db),
@@ -267,9 +268,9 @@ func runTaskContainersListUnknownTask(t *testrunner.Context) {
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("期望 404，实际 %d：%s", recorder.Code, recorder.Body.String())
 	}
-	var response httpapi.ErrorResponse
+	var response apikit.ErrorResponse
 	decodeResponse(t, recorder, &response)
-	if response.Error.Code != httpapi.CodeNotFound {
+	if response.Error.Code != apikit.CodeNotFound {
 		t.Fatalf("错误代码不正确: %s", response.Error.Code)
 	}
 }
@@ -287,7 +288,7 @@ func runTaskContainersMissingServiceReportsUnavailable(t *testrunner.Context) {
 			t.Errorf("关闭测试数据库失败: %v", closeErr)
 		}
 	})
-	handler := httpapi.NewHandler(httpapi.Deps{
+	handler := newAPIHandler(httpapi.Deps{
 		Health:     app.NewHealthService(db),
 		SystemInfo: func() app.SystemInfo { return app.SystemInfo{Version: "test"} },
 	})
@@ -410,9 +411,9 @@ func runTaskContainerDisposalRejectsCrossTask(t *testrunner.Context) {
 		if recorder.Code != http.StatusConflict {
 			t.Fatalf("%s 跨任务操作期望 409，实际 %d：%s", action, recorder.Code, recorder.Body.String())
 		}
-		var response httpapi.ErrorResponse
+		var response apikit.ErrorResponse
 		decodeResponse(t, recorder, &response)
-		if response.Error.Code != httpapi.CodeConflict {
+		if response.Error.Code != apikit.CodeConflict {
 			t.Fatalf("错误代码不正确: %s", response.Error.Code)
 		}
 		if !strings.Contains(response.Error.Message, "归属") {
@@ -516,13 +517,13 @@ func runTaskContainerDisposalFailures(t *testrunner.Context) {
 			name:   "远程操作失败",
 			err:    errors.New("容器服务不可用"),
 			status: http.StatusInternalServerError,
-			code:   httpapi.CodeExecutionFailed,
+			code:   apikit.CodeExecutionFailed,
 		},
 		{
 			name:   "记录持久化失败",
 			err:    errors.New("更新容器登记记录失败"),
 			status: http.StatusInternalServerError,
-			code:   httpapi.CodeExecutionFailed,
+			code:   apikit.CodeExecutionFailed,
 		},
 	}
 	for _, testCase := range cases {
@@ -543,7 +544,7 @@ func runTaskContainerDisposalFailures(t *testrunner.Context) {
 			if recorder.Code != testCase.status {
 				t.Fatalf("期望 %d，实际 %d：%s", testCase.status, recorder.Code, recorder.Body.String())
 			}
-			var response httpapi.ErrorResponse
+			var response apikit.ErrorResponse
 			decodeResponse(t, recorder, &response)
 			if response.Error.Code != testCase.code {
 				t.Fatalf("错误代码期望 %s，实际 %s", testCase.code, response.Error.Code)

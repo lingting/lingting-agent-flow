@@ -16,6 +16,7 @@ import (
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
+	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
 )
 
@@ -68,7 +69,7 @@ func newHostAPIFixture(t *testrunner.Context) *hostAPIFixture {
 		db:        db,
 		service:   service,
 		validator: validator,
-		handler: httpapi.NewHandler(httpapi.Deps{
+		handler: newAPIHandler(httpapi.Deps{
 			Hosts:  service,
 			Logger: logger.Slog(),
 		}),
@@ -142,11 +143,11 @@ func runCreateHostIgnoresClientValidationFields(t *testrunner.Context) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("包含未知字段应返回 400: %d", recorder.Code)
 	}
-	var payload httpapi.ErrorResponse
+	var payload apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if payload.Error.Code != httpapi.CodeInvalidRequest {
+	if payload.Error.Code != apikit.CodeInvalidRequest {
 		t.Fatalf("错误代码不符: %s", payload.Error.Code)
 	}
 }
@@ -321,11 +322,11 @@ func runUnknownHostReturnsJSONNotFound(t *testrunner.Context) {
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("状态码不符: %d", recorder.Code)
 	}
-	var payload httpapi.ErrorResponse
+	var payload apikit.ErrorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	if payload.Error.Code != httpapi.CodeNotFound {
+	if payload.Error.Code != apikit.CodeNotFound {
 		t.Fatalf("错误代码不符: %s", payload.Error.Code)
 	}
 }
@@ -340,7 +341,7 @@ func runUnknownHostSubPathReturnsNotFound(t *testrunner.Context) {
 }
 
 func runHostServiceUnavailableReturns503(t *testrunner.Context) {
-	handler := httpapi.NewHandler(httpapi.Deps{})
+	handler := newAPIHandler(httpapi.Deps{})
 	recorder := doRequest(t, handler, http.MethodGet, httpapi.PathHosts, "")
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("状态码不符: %d", recorder.Code)
