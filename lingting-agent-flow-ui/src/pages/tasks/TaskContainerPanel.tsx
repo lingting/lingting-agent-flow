@@ -15,7 +15,9 @@ import { Alert, Descriptions, Flex, Modal, Space, Typography } from "antd";
 import { Button, DictTag, type DictItem } from "lingting-react-ui";
 import { useCallback, useState } from "react";
 
-import type { ContainerDisposalAction, Task, TaskContainer } from "@/lib/api";
+import type { TaskContainerResponse, TaskResponse } from "@agentflow/api";
+
+import type { ContainerDisposalAction } from "@/pages/tasks/containers";
 import {
   containerActionBlocked,
   containerActionBlockedReason,
@@ -54,7 +56,7 @@ function formatTime(value?: string): string {
 }
 
 /** 容器标识展示：完整标识可见，便于与 CLI、日志对照 */
-function ContainerIdentity({ container }: { container: TaskContainer }) {
+function ContainerIdentity({ container }: { container: TaskContainerResponse }) {
   return (
     <Space size={8} wrap>
       <Typography.Text code>{container.id}</Typography.Text>
@@ -71,7 +73,7 @@ function ContainerRow({
   onDispose,
 }: {
   blockedReason?: string;
-  container: TaskContainer;
+  container: TaskContainerResponse;
   operation: ReturnType<typeof useTaskContainers>["operation"];
   onDispose: (containerID: string, action: ContainerDisposalAction) => void;
 }) {
@@ -204,7 +206,7 @@ function DisposalOutcomeAlert({
   outcome,
 }: {
   action: ContainerDisposalAction;
-  container: TaskContainer;
+  container: TaskContainerResponse;
   detail?: string;
   outcome: string;
 }) {
@@ -238,7 +240,7 @@ export function TaskContainerPanel({
   token,
 }: {
   onRefreshTask: () => Promise<string[]>;
-  task: Task;
+  task: TaskResponse;
   token?: number;
 }) {
   const { clearOutcome, dispose, list, operation, reload } = useTaskContainers({
@@ -249,11 +251,11 @@ export function TaskContainerPanel({
   /** 待确认的处置意图：只在用户确认后才发请求 */
   const [pending, setPending] = useState<{
     action: ContainerDisposalAction;
-    container: TaskContainer;
+    container: TaskContainerResponse;
   }>();
 
   const requestDispose = useCallback(
-    (container: TaskContainer, action: ContainerDisposalAction) => {
+    (container: TaskContainerResponse, action: ContainerDisposalAction) => {
       setPending({ action, container });
     },
     [],

@@ -10,7 +10,7 @@
  */
 import { useCallback, useState } from "react";
 
-import type { PlanningSession } from "@/lib/api";
+import type { PlanningSessionResponse } from "@agentflow/api";
 import {
   planningCapabilities,
   resolveConfirmHost,
@@ -38,7 +38,7 @@ export type PlanningWorkbench = {
   /** 当前选中的规划会话标识 */
   sessionID?: string;
   /** 当前会话记录；会话尚未加载完成时为 undefined */
-  session?: PlanningSession;
+  session?: PlanningSessionResponse;
   /** 当前项目记录 */
   project?: ReturnType<typeof findProject>;
   /** 本轮分析使用的执行节点判定 */

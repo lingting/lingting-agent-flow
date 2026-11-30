@@ -12,7 +12,11 @@ import type { ColumnsType } from "antd/es/table";
 import { Button, useRouter } from "lingting-react-ui";
 import { useMemo } from "react";
 
-import type { Project, ProjectExecutionSnapshot, ProjectExecutionTask } from "@/lib/api";
+import type {
+  ProjectExecutionStatusResponse,
+  ProjectExecutionTaskResponse,
+  ProjectResponse,
+} from "@agentflow/api";
 import {
   describeBlockingReason,
   describeCounts,
@@ -25,7 +29,7 @@ import { useProjectExecution } from "@/pages/projects/useProjectExecution";
 /** 面板属性 */
 export type ProjectExecutionPanelProps = {
   /** 当前查看的项目 */
-  project: Project;
+  project: ProjectResponse;
   /** 关闭面板 */
   onClose: () => void;
 };
@@ -36,7 +40,9 @@ export type ProjectExecutionPanelProps = {
  * 返回非空字符串表示禁用，并作为提示展示：禁用必须有原因，不能让用户面对一个灰按钮
  * 却不知道服务端缺什么。
  */
-function describeStartDisabledReason(snapshot?: ProjectExecutionSnapshot): string | undefined {
+function describeStartDisabledReason(
+  snapshot?: ProjectExecutionStatusResponse,
+): string | undefined {
   if (!snapshot) return "尚未读取到项目执行状态";
   if (snapshot.lease_active) return "项目已持有执行权，正在按顺序领取任务";
   if (snapshot.counts.running > 0) return "项目内已有任务在执行，等待其真实收敛";
@@ -48,7 +54,7 @@ function describeStartDisabledReason(snapshot?: ProjectExecutionSnapshot): strin
 }
 
 /** 停止按钮的禁用原因 */
-function describeStopDisabledReason(snapshot?: ProjectExecutionSnapshot): string | undefined {
+function describeStopDisabledReason(snapshot?: ProjectExecutionStatusResponse): string | undefined {
   if (!snapshot) return "尚未读取到项目执行状态";
   if (snapshot.stop_requested) return "已请求停止，正在等待当前任务真实收敛";
   if (!snapshot.lease_active && snapshot.counts.running === 0) return "项目当前没有执行";
@@ -64,7 +70,7 @@ export function ProjectExecutionPanel({ project, onClose }: ProjectExecutionPane
   const stopDisabled = describeStopDisabledReason(snapshot);
   const statusMeta = projectExecutionStatusMeta(snapshot?.status ?? "idle");
 
-  const columns = useMemo<ColumnsType<ProjectExecutionTask>>(
+  const columns = useMemo<ColumnsType<ProjectExecutionTaskResponse>>(
     () => [
       {
         dataIndex: "position",
@@ -267,7 +273,7 @@ export function ProjectExecutionPanel({ project, onClose }: ProjectExecutionPane
               <Typography.Text type="secondary">停止不可用：{stopDisabled}</Typography.Text>
             )}
 
-            <Table<ProjectExecutionTask>
+            <Table<ProjectExecutionTaskResponse>
               columns={columns}
               dataSource={execution.tasks}
               locale={{

@@ -6,7 +6,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchRequirementProgress, type RequirementProgressResponse } from "@/lib/api";
+import { ApiError, type RequirementProgressResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 需求进度查询状态 */
 export type RequirementProgressState =
@@ -41,7 +43,7 @@ export function useRequirementProgress(requirementID?: string) {
     const requestID = requestRef.current + 1;
     requestRef.current = requestID;
     try {
-      const { data } = await fetchRequirementProgress(requirementID);
+      const { data } = await api.requirementProgress.progress({ requirementID });
       if (requestRef.current !== requestID) return;
       setState({ progress: data, status: "ready" });
     } catch (cause) {

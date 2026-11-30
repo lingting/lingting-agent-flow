@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { fetchTask, fetchTaskWorkflow } from "@/lib/api";
+import { api } from "@/lib/api-client";
 import {
   AUTO_REFRESH_INTERVAL_MS,
   AUTO_REFRESH_STARTUP_RETRY_ROUNDS,
@@ -97,8 +97,8 @@ export function useTaskLiveSnapshot(taskID?: string): {
         previous.taskID === target ? previous : { loading: false };
 
       const [taskResult, workflowResult] = await Promise.allSettled([
-        fetchTask(target, { signal: controller.signal }),
-        fetchTaskWorkflow(target, { signal: controller.signal }),
+        api.task.detail({ taskID: target }, { signal: controller.signal }),
+        api.workflow.status({ taskID: target }, { signal: controller.signal }),
       ]);
 
       // 任务已切换、详情已关闭或请求被取消：迟到的响应一律丢弃。
@@ -167,7 +167,10 @@ export function useTaskLiveSnapshot(taskID?: string): {
       if (!target) return [];
       if (target === activeTaskIDRef.current) return refreshNow();
       const failures: string[] = [];
-      const results = await Promise.allSettled([fetchTask(target), fetchTaskWorkflow(target)]);
+      const results = await Promise.allSettled([
+        api.task.detail({ taskID: target }),
+        api.workflow.status({ taskID: target }),
+      ]);
       if (results[0].status === "rejected") {
         failures.push(`任务详情（${describeApiError(results[0].reason)}）`);
       }

@@ -11,7 +11,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { cancelTask, deleteRequirement, type DeleteRequirementResponse } from "@/lib/api";
+import type { DeleteRequirementResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import {
   describeRequirementActionError,
   isUnknownRequirementActionOutcome,
@@ -62,7 +64,7 @@ export function useRequirementActions(
       setState({ deleting: false, stopping: true });
       try {
         for (const taskID of taskIDs) {
-          await cancelTask(taskID);
+          await api.task.cancel({ taskID });
         }
         setState({ deleting: false, stopping: false });
       } catch (cause) {
@@ -86,7 +88,7 @@ export function useRequirementActions(
     if (!requirementID) return;
     setState({ deleting: true, stopping: false });
     try {
-      const { data } = await deleteRequirement(requirementID);
+      const { data } = await api.requirement.delete({ requirementID });
       setState({ deleting: false, stopping: false });
       await handlersRef.current.removed(data);
     } catch (cause) {

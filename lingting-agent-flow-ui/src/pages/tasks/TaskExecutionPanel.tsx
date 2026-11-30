@@ -14,7 +14,7 @@ import { Alert, Flex, Space, Typography } from "antd";
 import { Button, LinkButton } from "lingting-react-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Step, Task } from "@/lib/api";
+import type { StepResponse, TaskResponse } from "@agentflow/api";
 import { OperationOutcomePanel } from "@/pages/tasks/OperationOutcomePanel";
 import { StepDetailPanel } from "@/pages/tasks/StepDetailPanel";
 import { StepListPanel } from "@/pages/tasks/StepListPanel";
@@ -54,7 +54,7 @@ export function TaskExecutionPanel({
 }: {
   onRefreshTask: () => Promise<string[]>;
   stepsToken?: number;
-  task: Task;
+  task: TaskResponse;
 }) {
   /**
    * 选中的步骤必须与它所属的任务一起保存。
@@ -158,7 +158,7 @@ export function TaskExecutionPanel({
 
   const clearOperation = operations.clear;
   const handleSelectStep = useCallback(
-    (step: Step) => {
+    (step: StepResponse) => {
       setSelection({ stepID: step.id, taskID: task.id });
       clearOperation();
     },

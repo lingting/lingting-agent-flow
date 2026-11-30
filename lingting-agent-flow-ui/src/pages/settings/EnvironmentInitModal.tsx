@@ -11,7 +11,9 @@
 import { Flex, Modal, Select, Typography, message } from "antd";
 import { useState } from "react";
 
-import { initEnvironment, type EnvironmentInitResponse, type Host } from "@/lib/api";
+import type { EnvironmentInitResponse, HostResponse } from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   LANGUAGE_TEMPLATE_OPTIONS,
   describeEnvironmentError,
@@ -20,7 +22,7 @@ import {
 
 export type EnvironmentInitModalProps = {
   /** 目标执行节点；为空时不打开对话框 */
-  host?: Host;
+  host?: HostResponse;
   onCancel: () => void;
   /** 初始化成功（或部分成功）后回调，调用方据此重新读取真实环境数据 */
   onFinished: (result: EnvironmentInitResponse) => void;
@@ -43,10 +45,10 @@ export function EnvironmentInitModal({
     if (!host) return;
     setSubmitting(true);
     try {
-      const { data } = await initEnvironment({
-        host_id: host.id,
-        with_languages: names,
-      });
+      const { data } = await api.environmentWrite.init(
+        { body: { host_id: host.id, with_languages: names } },
+        LONG_RUNNING_CALL_OPTIONS,
+      );
       setResult(data);
       onFinished(data);
     } catch (cause) {

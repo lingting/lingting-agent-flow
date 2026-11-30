@@ -9,7 +9,7 @@
 import { Alert, Flex, Tag, Typography } from "antd";
 import { useCallback, useMemo, useState } from "react";
 
-import type { Role } from "@/lib/api";
+import type { RoleResponse } from "@agentflow/api";
 import { Button, type ExTableColumn, ExTable, LinkButton } from "lingting-react-ui";
 
 import { RoleEditModal } from "@/pages/roles/RoleEditModal";
@@ -18,14 +18,14 @@ import { roleTypeLabel } from "@/pages/tasks/selectors";
 import { useRoles } from "@/pages/tasks/useRoles";
 
 /** 角色行：列表展示用，附带 ExTable 需要的稳定行标识 */
-type RoleRow = Role & Record<string, unknown>;
+type RoleRow = RoleResponse & Record<string, unknown>;
 
 /** 固定角色数量：服务端初始化时保证存在这四个角色 */
 const FIXED_ROLE_TOTAL = 4;
 
 export function RolesPage() {
   const roles = useRoles();
-  const [editing, setEditing] = useState<Role>();
+  const [editing, setEditing] = useState<RoleResponse>();
 
   const rows = useMemo<RoleRow[]>(
     () =>

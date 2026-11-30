@@ -11,7 +11,7 @@ import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Flex, Select, Space, Tag, Typography } from "antd";
 import { Button, LinkButton } from "lingting-react-ui";
 
-import type { Host, Project } from "@/lib/api";
+import type { HostResponse, ProjectResponse } from "@agentflow/api";
 import type { PlanningSessionListState } from "@/pages/planning/hooks/usePlanningSessions";
 import {
   formatPlanningTime,
@@ -24,7 +24,7 @@ import type { ProjectQueryState } from "@/pages/projects/useProjects";
 import type { HostQueryState } from "@/pages/tasks/useHosts";
 
 /** 执行节点在页面上的展示文本；名称只能来自服务端列表 */
-function describeHost(hostID: string, hosts: Host[], loaded: boolean): string {
+function describeHost(hostID: string, hosts: HostResponse[], loaded: boolean): string {
   const host = hosts.find((item) => item.id === hostID);
   if (host) return `${host.name}（${host.id}）`;
   return describeProjectDefaultHost({ hostID, hosts, loaded });
@@ -87,7 +87,7 @@ function SessionList(input: {
 
 /** 执行节点区：已绑定、项目默认与需要显式选择三种现场分别展示 */
 function PlanningHostSection(props: {
-  project: Project;
+  project: ProjectResponse;
   hosts: HostQueryState & { reload: () => void };
   sessionHostID?: string;
   selectedHostID?: string;
@@ -163,7 +163,7 @@ export function PlanningContextPanel(props: {
   projects: ProjectQueryState & { reload: () => void };
   hosts: HostQueryState & { reload: () => void };
   projectID?: string;
-  project?: Project;
+  project?: ProjectResponse;
   onSelectProject: (projectID?: string) => void;
   sessions: PlanningSessionListState;
   sessionID?: string;

@@ -7,7 +7,7 @@
  */
 import { Alert, Flex, Select, Typography } from "antd";
 
-import type { Environment } from "@/lib/api";
+import type { EnvironmentResponse } from "@agentflow/api";
 import {
   environmentSelectOptions,
   findTaskEnvironment,
@@ -27,7 +27,7 @@ export type EnvironmentSelectorProps = {
   /** 当前表单中的执行节点标识，用于解释"为什么没有发起查询" */
   hostID?: string;
   /** 环境变化时回调；版本由调用方按新环境重新计算 */
-  onEnvironmentChange: (environment?: Environment) => void;
+  onEnvironmentChange: (environment?: EnvironmentResponse) => void;
   onVersionChange: (version?: string) => void;
 };
 
@@ -105,7 +105,7 @@ function QueryNotice({ hostID, query }: { hostID?: string; query: EnvironmentQue
 }
 
 /** 展示所选环境没有可用版本的原因，禁止静默选择构建中或构建失败的版本 */
-function SelectionNotice({ environment }: { environment?: Environment }) {
+function SelectionNotice({ environment }: { environment?: EnvironmentResponse }) {
   if (!environment) return null;
   if (environment.versions.some((version) => version.usable)) return null;
   return (

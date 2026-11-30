@@ -23,12 +23,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
-  disposeTaskContainer,
-  fetchTaskContainers,
-  type ContainerDisposalAction,
   type ContainerDisposalResponse,
   type TaskContainerListResponse,
-} from "@/lib/api";
+} from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
+import type { ContainerDisposalAction } from "@/pages/tasks/containers";
 import { DISPOSAL_UNKNOWN_OUTCOME_HINT, isUncertainDisposalError } from "@/pages/tasks/containers";
 import { acceptResponse, beginRequest, createRequestGate } from "@/pages/tasks/requestGate";
 import { describeApiError } from "@/pages/tasks/useExecutionRecords";
@@ -150,7 +150,8 @@ export function useTaskContainers(options: UseTaskContainersOptions): TaskContai
     const gate = gateRef.current;
     const ticket = beginRequest(gate, trimmed);
     const controller = new AbortController();
-    fetchTaskContainers(trimmed, { signal: controller.signal })
+    api.taskContainer
+      .list({ taskID: trimmed }, { signal: controller.signal })
       .then(({ data }) => {
         if (!acceptResponse(gate, ticket, activeTaskRef.current, controller.signal.aborted)) {
           return;
@@ -188,7 +189,11 @@ export function useTaskContainers(options: UseTaskContainersOptions): TaskContai
       let failure: string | undefined;
       let uncertain: string | undefined;
       try {
-        const { data } = await disposeTaskContainer(target, container, action);
+        const params = { containerID: container, taskID: target };
+        const { data } =
+          action === "delete"
+            ? await api.taskContainer.delete(params, LONG_RUNNING_CALL_OPTIONS)
+            : await api.taskContainer.detach(params, LONG_RUNNING_CALL_OPTIONS);
         response = data;
       } catch (cause) {
         failure = describeApiError(cause);

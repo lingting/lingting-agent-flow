@@ -5,7 +5,7 @@
  * 哪些子面板需要重新加载"。这样竞态、刷新失败与策略判定都可以被直接断言，
  * 而不依赖浏览器或真实等待。
  */
-import type { Task, WorkflowStatusResponse } from "@/lib/api";
+import type { TaskResponse, WorkflowStatusResponse } from "@agentflow/api";
 import {
   AUTO_REFRESH_STOPPED_HINT,
   decideAutoRefresh,
@@ -18,7 +18,7 @@ export type LiveSnapshot = {
   /** 快照归属的任务标识 */
   taskID?: string;
   /** 任务详情；首次加载失败或缺省时为空 */
-  task?: Task;
+  task?: TaskResponse;
   /** 工作流进度；任务从未启动工作流时缺省 */
   workflow?: WorkflowStatusResponse;
   /** 首次加载中，还没有任何可用快照 */
@@ -51,7 +51,7 @@ export type SnapshotRoundInput = {
   /** 该任务上一次成功取得的快照；跨任务时调用方必须传空 */
   previous: LiveSnapshot;
   /** 本次取得的任务详情，失败或缺省时为空 */
-  task?: Task;
+  task?: TaskResponse;
   /** 任务详情请求的错误说明 */
   taskError?: string;
   /** 本次取得的工作流进度，失败或缺省时为空 */

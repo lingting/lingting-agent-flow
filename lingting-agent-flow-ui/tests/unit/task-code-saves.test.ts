@@ -2,12 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
-  fetchTaskCodeSaves,
-  TASKS_PATH,
-  taskCodeSavesPath,
-  type CodeSaveRecord,
+  type CodeSaveRecordListEntryResponse,
   type CodeSaveRecordListResponse,
-} from "../../src/lib/api";
+} from "@agentflow/api";
+
+import { api } from "../../src/lib/api-client";
 import {
   CODE_SAVE_COMMIT_META,
   CODE_SAVE_MERGE_META,
@@ -43,7 +42,9 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 /** 一条代码保存记录样本，字段与 Go 端 `httpapi.CodeSaveRecordListEntryResponse` 一致 */
-function record(overrides: Partial<CodeSaveRecord> = {}): CodeSaveRecord {
+function record(
+  overrides: Partial<CodeSaveRecordListEntryResponse> = {},
+): CodeSaveRecordListEntryResponse {
   return {
     base_branch: "main",
     commit_message: "提交一",
@@ -73,15 +74,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("代码保存记录路径构造", () => {
-  it("由任务路径派生并编码任务标识", () => {
-    expect(taskCodeSavesPath("task-1")).toBe(`${TASKS_PATH}/task-1/code-saves`);
-    expect(taskCodeSavesPath("task 1")).toBe(`${TASKS_PATH}/task%201/code-saves`);
-  });
+describe("代码保存记录路径", () => {
+  it("任务标识按段编码，空格不会被拼成无效路径", async () => {
+    const spy = vi.fn(async () => jsonResponse({ records: [], total: 0 }));
+    vi.stubGlobal("fetch", spy);
 
-  it("空任务标识直接拒绝，不拼出无效路径", () => {
-    expect(() => taskCodeSavesPath("")).toThrow();
-    expect(() => taskCodeSavesPath("   ")).toThrow();
+    await api.codeSave.list({ taskID: "task 1" });
+
+    const [target] = spy.mock.calls[0] as unknown as [string];
+    expect(target).toBe("/api/v1/tasks/task%201/code-saves");
   });
 
   it("请求只发出一次 GET，路径为任务下的 code-saves", async () => {
@@ -89,12 +90,12 @@ describe("代码保存记录路径构造", () => {
     const spy = vi.fn(async () => jsonResponse(payload));
     vi.stubGlobal("fetch", spy);
 
-    const { data, request } = await fetchTaskCodeSaves("task-1");
+    const { data, request } = await api.codeSave.list({ taskID: "task-1" });
 
-    expect(request).toEqual({ method: "GET", path: `${TASKS_PATH}/task-1/code-saves` });
+    expect(request).toEqual({ method: "GET", path: "/api/v1/tasks/task-1/code-saves" });
     expect(spy).toHaveBeenCalledTimes(1);
     const [target] = spy.mock.calls[0] as unknown as [string];
-    expect(target).toBe(`${TASKS_PATH}/task-1/code-saves`);
+    expect(target).toBe("/api/v1/tasks/task-1/code-saves");
     expect(data.total).toBe(1);
     expect(data.records[0]?.id).toBe("record-1");
   });
@@ -111,7 +112,7 @@ describe("列表响应解析", () => {
       vi.fn(async () => jsonResponse({ records, total: 2 })),
     );
 
-    const { data } = await fetchTaskCodeSaves("task-1");
+    const { data } = await api.codeSave.list({ taskID: "task-1" });
 
     expect(data.records.map((item) => item.id)).toEqual(["record-new", "record-old"]);
   });
@@ -122,7 +123,7 @@ describe("列表响应解析", () => {
       vi.fn(async () => jsonResponse({ records: [], total: 0 })),
     );
 
-    const { data } = await fetchTaskCodeSaves("task-1");
+    const { data } = await api.codeSave.list({ taskID: "task-1" });
 
     expect(data.records).toEqual([]);
     expect(data.total).toBe(0);
@@ -147,7 +148,7 @@ describe("列表响应解析", () => {
       vi.fn(async () => jsonResponse(payload)),
     );
 
-    const { data } = await fetchTaskCodeSaves("task-1");
+    const { data } = await api.codeSave.list({ taskID: "task-1" });
     const item = data.records[0]!;
 
     expect(item.commit_status).toBe("succeeded");
@@ -170,8 +171,8 @@ describe("查询错误处理", () => {
       ),
     );
 
-    await expect(fetchTaskCodeSaves("task-1")).rejects.toBeInstanceOf(ApiError);
-    await fetchTaskCodeSaves("task-1").catch((cause: unknown) => {
+    await expect(api.codeSave.list({ taskID: "task-1" })).rejects.toBeInstanceOf(ApiError);
+    await api.codeSave.list({ taskID: "task-1" }).catch((cause: unknown) => {
       expect(cause).toBeInstanceOf(ApiError);
       expect((cause as ApiError).status).toBe(404);
       expect(describeApiError(cause)).toBe("任务不存在: task-1");
@@ -189,7 +190,7 @@ describe("查询错误处理", () => {
       ),
     );
 
-    await fetchTaskCodeSaves("task-1").catch((cause: unknown) => {
+    await api.codeSave.list({ taskID: "task-1" }).catch((cause: unknown) => {
       expect(cause).toBeInstanceOf(ApiError);
       expect((cause as ApiError).status).toBe(503);
       expect(describeApiError(cause)).toBe("代码保存记录查询服务未初始化");
@@ -204,7 +205,7 @@ describe("查询错误处理", () => {
       }),
     );
 
-    await fetchTaskCodeSaves("task-1").catch((cause: unknown) => {
+    await api.codeSave.list({ taskID: "task-1" }).catch((cause: unknown) => {
       expect(cause).toBeInstanceOf(ApiError);
       expect((cause as ApiError).kind).toBe("network");
       expect(describeApiError(cause)).toBe("无法连接 AgentFlow 服务，请确认服务已启动后重试。");
@@ -419,7 +420,7 @@ describe("多条记录与时间信息", () => {
       vi.fn(async () => jsonResponse({ records, total: 2 })),
     );
 
-    const { data } = await fetchTaskCodeSaves("task-1");
+    const { data } = await api.codeSave.list({ taskID: "task-1" });
 
     expect(data.records.map((item) => item.id)).toEqual(["record-2", "record-1"]);
     expect(recordNeedsAttention(data.records[0]!)).toBe(true);

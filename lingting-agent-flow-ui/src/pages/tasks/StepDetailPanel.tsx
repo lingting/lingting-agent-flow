@@ -13,7 +13,13 @@ import { Alert, Descriptions, Flex, Space, Typography } from "antd";
 import { Button, DictTag, type DictItem, LinkButton } from "lingting-react-ui";
 import { useState } from "react";
 
-import type { Attempt, Session, Step, Task, ValidationHistoryResponse } from "@/lib/api";
+import type {
+  AttemptResponse,
+  SessionResponse,
+  StepResponse,
+  TaskResponse,
+  ValidationHistoryResponse,
+} from "@agentflow/api";
 import {
   ATTEMPT_STATUS_META,
   attemptFailureFacts,
@@ -204,7 +210,7 @@ function ValidationRunBlock({
  * 执行状态、归档状态与导出状态分别展示三个独立的领域事实，任何两个都不能互相推导：
  * 调用正常结束不代表归档或导出成功，归档成功也不代表 HTML 已导出。
  */
-function SessionLine({ session }: { session: Session }) {
+function SessionLine({ session }: { session: SessionResponse }) {
   const runStatus = sessionRunStatusLabel(session.run_status);
   return (
     <Space align="center" size={8} wrap>
@@ -233,10 +239,10 @@ function AttemptBlock({
   step,
   sessions,
 }: {
-  attempt: Attempt;
+  attempt: AttemptResponse;
   operations: ExecutionOperations;
-  task: Task;
-  step: Step;
+  task: TaskResponse;
+  step: StepResponse;
   sessions: StepRecords["sessions"][string];
 }) {
   const busy = operations.state.running !== undefined;
@@ -335,8 +341,8 @@ export function StepDetailPanel({
 }: {
   operations: ExecutionOperations;
   records: LoadState<StepRecords>;
-  step: Step;
-  task: Task;
+  step: StepResponse;
+  task: TaskResponse;
   onReload: () => void;
   /** 步骤相关事实变化令牌：变化时重新读取该步骤的修复周期历史 */
   recordsToken?: number;

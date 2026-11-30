@@ -9,7 +9,7 @@
  *   2. 缺失或无法解析时统一显示中性占位符，不显示伪造时刻，也不显示空字符串；
  *   3. 仍在执行（还没有结束状态）的步骤不显示完成时间，避免让人误以为已经结束。
  */
-import type { Step } from "@/lib/api";
+import type { StepResponse } from "@agentflow/api";
 
 /** 时间缺失或无法解析时使用的中性占位符 */
 export const STEP_TIME_PLACEHOLDER = "—";
@@ -71,7 +71,9 @@ export function formatStepDuration(millis?: number): string | undefined {
  * 结束时间只来自 `finished_at`：它由服务端在"执行周期结束"时写入，因此正在执行的
  * 步骤天然没有该字段。这里也不依据 `status` 反推时间，状态与时间必须各自如实展示。
  */
-export function stepTimeDisplay(step: Pick<Step, "started_at" | "finished_at">): StepTimeDisplay {
+export function stepTimeDisplay(
+  step: Pick<StepResponse, "started_at" | "finished_at">,
+): StepTimeDisplay {
   const started = parseStepTime(step.started_at);
   const finished = parseStepTime(step.finished_at);
   const display: StepTimeDisplay = {
@@ -88,7 +90,7 @@ export function stepTimeDisplay(step: Pick<Step, "started_at" | "finished_at">):
 }
 
 /** 步骤行的时间摘要文本：开始时间 → 结束时间（含耗时） */
-export function stepTimeSummary(step: Pick<Step, "started_at" | "finished_at">): string {
+export function stepTimeSummary(step: Pick<StepResponse, "started_at" | "finished_at">): string {
   const display = stepTimeDisplay(step);
   if (!display.hasStarted && !display.hasFinished) return "尚未开始";
   if (!display.hasFinished) return `开始于 ${display.startedText}`;

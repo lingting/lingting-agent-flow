@@ -7,21 +7,19 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  fetchPlanningMessages,
-  fetchPlanningRevisions,
-  fetchPlanningSession,
-  type PlanningMessage,
-  type PlanningRevision,
-  type PlanningSession,
-} from "@/lib/api";
+import type {
+  PlanningMessageResponse,
+  PlanningRevisionResponse,
+  PlanningSessionResponse,
+} from "@agentflow/api";
+import { api } from "@/lib/api-client";
 import { describePlanningQueryError } from "@/pages/planning/planning";
 
 /** 一个规划会话的完整事实 */
 export type PlanningSessionFacts = {
-  session: PlanningSession;
-  messages: PlanningMessage[];
-  revisions: PlanningRevision[];
+  session: PlanningSessionResponse;
+  messages: PlanningMessageResponse[];
+  revisions: PlanningRevisionResponse[];
 };
 
 /** 事实查询状态 */
@@ -37,9 +35,9 @@ async function loadPlanningFacts(
   sessionID: string,
   signal?: AbortSignal,
 ): Promise<PlanningSessionFacts> {
-  const session = await fetchPlanningSession(sessionID, { signal });
-  const messages = await fetchPlanningMessages(sessionID, { signal });
-  const revisions = await fetchPlanningRevisions(sessionID, { signal });
+  const session = await api.planningSession.detail({ sessionID }, { signal });
+  const messages = await api.planningSession.listMessages({ sessionID }, { signal });
+  const revisions = await api.planningSession.listRevisions({ sessionID }, { signal });
   return {
     messages: messages.data.records,
     revisions: revisions.data.records,

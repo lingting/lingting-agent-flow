@@ -11,7 +11,7 @@
 import { Alert, Button, Flex, Modal, Space, Table, Tag, Typography } from "antd";
 import { useState } from "react";
 
-import type { ConfirmedTask } from "@/lib/api";
+import type { RequirementTaskResponse } from "@agentflow/api";
 import {
   describeRequirementDeletionAvailability,
   describeRequirementTasksForDeletion,
@@ -51,7 +51,7 @@ export function RequirementActionsPanel(props: {
   /** 需求标题，用于弹窗内核对 */
   title: string;
   /** 需求下的正式任务，按需求内顺序排列 */
-  tasks: ConfirmedTask[];
+  tasks: RequirementTaskResponse[];
   onDelete: () => void;
   onStop: (taskIDs: string[]) => void;
 }) {
@@ -185,8 +185,8 @@ export function RequirementActionsPanel(props: {
 
 /** 说明停止按钮为什么不可用或为什么当前不需要停止 */
 function describeStopAvailability(
-  stoppable: ConfirmedTask[],
-  stoppingTasks: ConfirmedTask[],
+  stoppable: RequirementTaskResponse[],
+  stoppingTasks: RequirementTaskResponse[],
 ): string | undefined {
   if (stoppable.length > 0) return undefined;
   if (stoppingTasks.length > 0) return "已有任务的停止请求在等待真实收敛，不会重复提交。";

@@ -18,7 +18,7 @@
 import { Alert, Descriptions, Flex, Space, Typography } from "antd";
 import { Button, LinkButton } from "lingting-react-ui";
 
-import type { CodeSaveRecord, Task } from "@/lib/api";
+import type { CodeSaveRecordListEntryResponse, TaskResponse } from "@agentflow/api";
 import { CodeSaveStatusTag as StatusTag } from "@/pages/tasks/CodeSaveStatusTag";
 import { CodeSaveVerificationSection } from "@/pages/tasks/CodeSaveVerificationSection";
 import {
@@ -66,7 +66,7 @@ function CodeSaveRecordBlock({
   entry?: CodeSaveVerifyEntry;
   onClearVerify: () => void;
   onVerify: () => void;
-  record: CodeSaveRecord;
+  record: CodeSaveRecordListEntryResponse;
 }) {
   const commit = commitStatusMeta(record.commit_status);
   const push = pushStatusMeta(record.push_status);
@@ -206,7 +206,7 @@ function CodeSaveRecordBlock({
  * 加载中、加载失败（带重试）、空记录、有记录、刷新失败但保留旧数据五种状态分别
  * 呈现：空记录只说明"该任务当前没有代码保存记录"，不代表任务成功或工作流完成。
  */
-export function CodeSavePanel({ task, token }: { task: Task; token?: number }) {
+export function CodeSavePanel({ task, token }: { task: TaskResponse; token?: number }) {
   const { state, reload } = useTaskCodeSaves(task.id, token);
   // 核验是独立的操作状态：它不会写入记录列表，也不会因为列表刷新失败而丢失。
   const verification = useCodeSaveVerification({ refresh: reload, taskID: task.id });

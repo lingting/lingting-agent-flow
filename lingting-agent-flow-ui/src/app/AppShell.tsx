@@ -3,7 +3,10 @@ import { AppSidebarLayout, type User, UserStore } from "lingting-react-ui";
 import { navigationRoutes, PRODUCT_TITLE, ROOT_REDIRECT_TO } from "@/app/navigation";
 import { ApiConnectionStatus } from "@/components/api-connection-status";
 import { ProductBrand } from "@/components/product-brand";
-import { ApiConnectionProvider, useApiConnectionContext } from "@/lib/api/ApiConnectionContext";
+import {
+  ApiConnectionProvider,
+  useApiConnectionContext,
+} from "@/lib/api-connection/ApiConnectionContext";
 import { NotFoundPage } from "@/pages/not-found";
 
 // 当前步骤没有后端认证，始终返回同一个本地用户；不伪造角色与权限。

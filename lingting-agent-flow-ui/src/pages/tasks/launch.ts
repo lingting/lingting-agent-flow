@@ -4,7 +4,21 @@
  * 这里的取值全部来自 Go 端领域类型（`domain.TaskLaunchStage`、`domain.TaskWorkspaceInitStatus`），
  * 只补充中文标签，不新增阶段名，也不把任何中间阶段显示为成功。
  */
-import type { StartTaskResponse, Task, TaskLaunchStage, TaskWorkspaceInitStatus } from "@/lib/api";
+import type { StartTaskResponse, TaskResponse } from "@agentflow/api";
+
+/** 启动阶段的已知取值，与 Go 端 `domain.TaskLaunchStage` 一致 */
+export type TaskLaunchStage = "validate" | "container" | "workspace" | "plan" | "workflow";
+
+/** 任务级工作区初始化状态的已知取值，与 Go 端 `domain.TaskWorkspaceInitStatus` 一致 */
+export type TaskWorkspaceInitStatus =
+  | "pending"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "timed_out"
+  | "skipped"
+  | "uncertain";
 import { taskStatusLabel } from "@/pages/tasks/status";
 import type { ActionEligibility } from "@/pages/tasks/steps";
 
@@ -24,10 +38,21 @@ export const TASK_LAUNCH_STAGE_META: Record<TaskLaunchStage, TaskLaunchStageMeta
   workflow: { description: "启动任务级工作流执行", label: "启动工作流" },
 };
 
+/** 判断启动阶段是否为前端已知取值 */
+function isKnownLaunchStage(stage: string): stage is TaskLaunchStage {
+  return Object.hasOwn(TASK_LAUNCH_STAGE_META, stage);
+}
+
+/** 判断工作区初始化状态是否为前端已知取值 */
+function isKnownWorkspaceStatus(status: string): status is TaskWorkspaceInitStatus {
+  return Object.hasOwn(TASK_WORKSPACE_STATUS_LABEL, status);
+}
+
 /** 读取阶段元数据；未知阶段原样展示，不猜测语义 */
 export function launchStageMeta(stage: string): TaskLaunchStageMeta {
-  const known = TASK_LAUNCH_STAGE_META[stage as TaskLaunchStage];
-  return known ?? { description: "未知阶段", label: stage };
+  return isKnownLaunchStage(stage)
+    ? TASK_LAUNCH_STAGE_META[stage]
+    : { description: "未知阶段", label: stage };
 }
 
 /** 任务级工作区初始化状态的中文标签 */
@@ -45,7 +70,7 @@ export const TASK_WORKSPACE_STATUS_LABEL: Record<TaskWorkspaceInitStatus, string
 /** 读取工作区状态标签；未知取值原样展示 */
 export function workspaceStatusLabel(status?: string): string {
   if (!status) return "—";
-  return TASK_WORKSPACE_STATUS_LABEL[status as TaskWorkspaceInitStatus] ?? status;
+  return isKnownWorkspaceStatus(status) ? TASK_WORKSPACE_STATUS_LABEL[status] : status;
 }
 
 /** 工作区是否已就绪：只有 succeeded 与 skipped 算就绪 */
@@ -66,7 +91,7 @@ export function workspaceReady(status?: string): boolean {
  * `reason` 只描述上面这些**前端确实检查过**的条件，不代替服务端结论；允许启动时为空
  * 字符串，页面据此不展示任何禁用说明。
  */
-export function describeTaskStart(task: Task): ActionEligibility {
+export function describeTaskStart(task: TaskResponse): ActionEligibility {
   if (task.cancel_requested) {
     return blockedStart("已请求取消：取消请求尚未结束，此时不能通过统一启动重新开始任务。");
   }
@@ -101,7 +126,7 @@ function blockedStart(reason: string): ActionEligibility {
 }
 
 /** 是否允许对任务发起统一启动，条件与 `describeTaskStart` 完全一致 */
-export function canStartTask(task: Task): boolean {
+export function canStartTask(task: TaskResponse): boolean {
   return describeTaskStart(task).allowed;
 }
 

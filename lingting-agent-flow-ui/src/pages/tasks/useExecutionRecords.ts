@@ -16,23 +16,17 @@ import { mergeEventPages } from "@/pages/tasks/history";
 
 import {
   ApiError,
-  fetchAttemptSessions,
-  fetchStepAttempts,
-  fetchStepRepairCycles,
-  fetchStepValidations,
-  fetchTaskCodeSaves,
-  fetchTaskEvents,
-  fetchTaskSteps,
-  fetchValidationFeedback,
-  type Attempt,
-  type CodeSaveRecord,
-  type RepairCycle,
-  type Session,
-  type Step,
-  type TaskEvent,
-  type ValidationFailureFeedback,
+  type AttemptResponse,
+  type CodeSaveRecordListEntryResponse,
+  type EventResponse,
+  type RepairCycleResponse,
+  type SessionResponse,
+  type StepResponse,
+  type ValidationFailureFeedbackResponse,
   type ValidationHistoryResponse,
-} from "@/lib/api";
+} from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 一次只读加载的状态 */
 export type LoadState<T> =
@@ -136,14 +130,16 @@ export function useTaskSteps(
   taskID?: string,
   token?: number,
 ): {
-  state: LoadState<Step[]>;
+  state: LoadState<StepResponse[]>;
   reload: () => void;
 } {
   const trimmed = taskID?.trim() ?? "";
-  const { state, reload } = useLoader<Step[]>(
+  const { state, reload } = useLoader<StepResponse[]>(
     trimmed
       ? (signal) =>
-          fetchTaskSteps(trimmed, { size: 100 }, { signal }).then(({ data }) => data.records)
+          api.executionRecord
+            .listSteps({ size: 100, taskID: trimmed }, { signal })
+            .then(({ data }) => data.records)
       : undefined,
     trimmed,
     token,
@@ -164,13 +160,14 @@ export function useTaskCodeSaves(
   taskID?: string,
   token?: number,
 ): {
-  state: LoadState<CodeSaveRecord[]>;
+  state: LoadState<CodeSaveRecordListEntryResponse[]>;
   reload: () => void;
 } {
   const trimmed = taskID?.trim() ?? "";
-  const { state, reload } = useLoader<CodeSaveRecord[]>(
+  const { state, reload } = useLoader<CodeSaveRecordListEntryResponse[]>(
     trimmed
-      ? (signal) => fetchTaskCodeSaves(trimmed, { signal }).then(({ data }) => data.records)
+      ? (signal) =>
+          api.codeSave.list({ taskID: trimmed }, { signal }).then(({ data }) => data.records)
       : undefined,
     trimmed,
     token,
@@ -180,10 +177,10 @@ export function useTaskCodeSaves(
 
 /** 某步骤的执行现场：尝试列表、验证历史，以及每个尝试的会话 */
 export type StepRecords = {
-  attempts: Attempt[];
+  attempts: AttemptResponse[];
   validations?: ValidationHistoryResponse;
   /** 每个尝试关联的会话，按尝试标识索引 */
-  sessions: Record<string, Session[]>;
+  sessions: Record<string, SessionResponse[]>;
 };
 
 /**
@@ -206,19 +203,16 @@ export function useStepRecords(
     task && step
       ? async (signal) => {
           const [attemptsResult, validationsResult] = await Promise.all([
-            fetchStepAttempts(task, step, { size: 100 }, { signal }),
-            fetchStepValidations(task, step, { signal }),
+            api.executionRecord.listAttempts({ size: 100, stepID: step, taskID: task }, { signal }),
+            api.executionRecord.listValidations({ stepID: step, taskID: task }, { signal }),
           ]);
           const attempts = attemptsResult.data.records;
-          const sessions: Record<string, Session[]> = {};
+          const sessions: Record<string, SessionResponse[]> = {};
           await Promise.all(
             attempts.map(async (attempt) => {
               try {
-                const { data } = await fetchAttemptSessions(
-                  task,
-                  step,
-                  attempt.id,
-                  { size: 100 },
+                const { data } = await api.executionRecord.listSessions(
+                  { attemptID: attempt.id, size: 100, stepID: step, taskID: task },
                   { signal },
                 );
                 sessions[attempt.id] = data.records;
@@ -241,7 +235,7 @@ export function useStepRecords(
 export type FeedbackState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "ready"; feedback: ValidationFailureFeedback }
+  | { status: "ready"; feedback: ValidationFailureFeedbackResponse }
   | { status: "not_found" }
   | { status: "error"; error: string };
 
@@ -268,7 +262,11 @@ export function useValidationFeedback(
     }
     const controller = new AbortController();
     setState({ status: "loading" });
-    fetchValidationFeedback(task, step, run, { signal: controller.signal })
+    api.executionRecord
+      .getValidationFeedback(
+        { runID: run, stepID: step, taskID: task },
+        { signal: controller.signal },
+      )
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         setState({ feedback: data, status: "ready" });
@@ -301,7 +299,7 @@ export type EventTimelineState =
   | { status: "loading" }
   | {
       status: "ready";
-      events: TaskEvent[];
+      events: EventResponse[];
       /** 服务端给出的真实总数 */
       total: number;
       /**
@@ -348,7 +346,7 @@ export function useTaskEvents(
   const [nonce, setNonce] = useState(0);
   const [moreNonce, setMoreNonce] = useState(0);
   // 累积结果与归属任务：读取回调需要它们的最新值，不能依赖闭包快照。
-  const eventsRef = useRef<TaskEvent[]>([]);
+  const eventsRef = useRef<EventResponse[]>([]);
   const totalRef = useRef(0);
   /** 最近一次成功读取时刻的最新事件标识；刷新失败时保留它，不退回 0 */
   const latestRef = useRef<number | undefined>(undefined);
@@ -386,7 +384,11 @@ export function useTaskEvents(
     if (eventsRef.current.length === 0) {
       setState({ status: "loading" });
     }
-    fetchTaskEvents(trimmed, { offset: 0, size: EVENT_PAGE_SIZE }, { signal: controller.signal })
+    api.history
+      .listEvents(
+        { offset: 0, size: EVENT_PAGE_SIZE, taskID: trimmed },
+        { signal: controller.signal },
+      )
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         eventsRef.current = data.records;
@@ -430,11 +432,11 @@ export function useTaskEvents(
     if (moreNonce === 0) return;
     if (!trimmed) return;
     const controller = new AbortController();
-    fetchTaskEvents(
-      trimmed,
-      { offset: eventsRef.current.length, size: EVENT_PAGE_SIZE },
-      { signal: controller.signal },
-    )
+    api.history
+      .listEvents(
+        { offset: eventsRef.current.length, size: EVENT_PAGE_SIZE, taskID: trimmed },
+        { signal: controller.signal },
+      )
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         const merged = mergeEventPages(eventsRef.current, data.records);
@@ -481,12 +483,12 @@ export function useStepRepairCycles(
   taskID?: string,
   stepID?: string,
   token?: number,
-): { state: LoadState<RepairCycle[]>; reload: () => void } {
+): { state: LoadState<RepairCycleResponse[]>; reload: () => void } {
   const task = taskID?.trim() ?? "";
   const step = stepID?.trim() ?? "";
-  const [state, setState] = useState<LoadState<RepairCycle[]>>({ status: "idle" });
+  const [state, setState] = useState<LoadState<RepairCycleResponse[]>>({ status: "idle" });
   const [nonce, setNonce] = useState(0);
-  const dataRef = useRef<RepairCycle[] | undefined>(undefined);
+  const dataRef = useRef<RepairCycleResponse[] | undefined>(undefined);
   const ownerRef = useRef("");
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
@@ -506,7 +508,8 @@ export function useStepRepairCycles(
     if (dataRef.current === undefined) {
       setState({ status: "loading" });
     }
-    fetchStepRepairCycles(task, step, { signal: controller.signal })
+    api.history
+      .listRepairCycles({ stepID: step, taskID: task }, { signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         dataRef.current = data.records;

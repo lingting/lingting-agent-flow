@@ -8,24 +8,21 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  ApiError,
-  createPlanningSession,
-  fetchPlanningSessions,
-  type PlanningSession,
-} from "@/lib/api";
+import { ApiError, type PlanningSessionResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { describePlanningQueryError } from "@/pages/planning/planning";
 
 /** 会话列表状态 */
 export type PlanningSessionListState =
   /** 尚未选择项目 */
-  | { status: "idle"; sessions: PlanningSession[] }
+  | { status: "idle"; sessions: PlanningSessionResponse[] }
   /** 正在查询当前项目的会话 */
-  | { status: "loading"; sessions: PlanningSession[] }
+  | { status: "loading"; sessions: PlanningSessionResponse[] }
   /** 查询成功；列表可能为空，表示该项目还没有规划会话 */
-  | { status: "ready"; sessions: PlanningSession[] }
+  | { status: "ready"; sessions: PlanningSessionResponse[] }
   /** 查询失败；错误来自接口，不是空列表 */
-  | { status: "error"; sessions: PlanningSession[]; error: string };
+  | { status: "error"; sessions: PlanningSessionResponse[]; error: string };
 
 /** 新建会话失败说明：保留服务端返回的业务提示 */
 function describeCreateError(error: unknown): string {
@@ -67,7 +64,8 @@ export function usePlanningSessions(projectID?: string) {
     requestRef.current = requestID;
     const controller = new AbortController();
     setState({ sessions: [], status: "loading" });
-    fetchPlanningSessions(trimmedProjectID, { signal: controller.signal })
+    api.planningSession
+      .list({ project_id: trimmedProjectID }, { signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ sessions: data.records, status: "ready" });
@@ -89,13 +87,13 @@ export function usePlanningSessions(projectID?: string) {
    * 成功时刷新列表并返回服务端生成的会话记录；失败时记录可读原因并返回 undefined。
    * 重复点击不会发出第二个请求。
    */
-  const create = useCallback(async (): Promise<PlanningSession | undefined> => {
+  const create = useCallback(async (): Promise<PlanningSessionResponse | undefined> => {
     if (!trimmedProjectID || creatingRef.current) return undefined;
     creatingRef.current = true;
     setCreating(true);
     setCreateError(undefined);
     try {
-      const { data } = await createPlanningSession({ project_id: trimmedProjectID });
+      const { data } = await api.planningSession.create({ body: { project_id: trimmedProjectID } });
       setAttempt((value) => value + 1);
       return data.session;
     } catch (cause) {

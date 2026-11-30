@@ -19,7 +19,11 @@
 import { Alert, Descriptions, Flex, Space, Typography } from "antd";
 import { Button, DictTag, LinkButton } from "lingting-react-ui";
 
-import type { ResumeEligibilityCodeSave, ResumeEligibilityResponse, Task } from "@/lib/api";
+import type {
+  ResumeEligibilityCodeSave,
+  ResumeEligibilityResponse,
+  TaskResponse,
+} from "@agentflow/api";
 import { CodeSaveStatusTag } from "@/pages/tasks/CodeSaveStatusTag";
 import {
   CODE_SAVE_COMMIT_DICT,
@@ -352,7 +356,7 @@ export function ResumeEligibilityPanel({
   token,
 }: {
   onRefreshTask: () => Promise<string[]>;
-  task: Task;
+  task: TaskResponse;
   token?: number;
 }) {
   const { clearOutcome, operation, reload, resume, state } = useResumeEligibility({

@@ -13,15 +13,13 @@ import { Alert, Descriptions, Flex, Space, Tag, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  fetchEnvironmentBuildLog,
-  fetchEnvironmentBuildStatus,
-  fetchEnvironmentDockerfile,
-  startEnvironmentBuild,
-  type Environment,
-  type EnvironmentVersion,
-  type Host,
-} from "@/lib/api";
+  type EnvironmentResponse,
+  type EnvironmentVersionResponse,
+  type HostResponse,
+} from "@agentflow/api";
 import { Button, type ExTableColumn, ExTable } from "lingting-react-ui";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 
 import { DisabledActionHint } from "@/pages/tasks/DisabledActionHint";
 import { EnvironmentVersionModal } from "@/pages/settings/EnvironmentVersionModal";
@@ -40,9 +38,9 @@ import {
 
 export type EnvironmentDetailPanelProps = {
   /** 目标环境 */
-  environment: Environment;
+  environment: EnvironmentResponse;
   /** 目标执行节点 */
-  host: Host;
+  host: HostResponse;
   /** 请求重新读取真实持久化数据 */
   onChanged: () => void;
 };
@@ -100,7 +98,7 @@ export function EnvironmentDetailPanel({
   const [buildWatch, setBuildWatch] = useState<BuildWatch>();
   const [pendingBuild, setPendingBuild] = useState<number>();
   const [actionError, setActionError] = useState<string>();
-  const [editing, setEditing] = useState<EnvironmentVersion>();
+  const [editing, setEditing] = useState<EnvironmentVersionResponse>();
   /** 轮询令牌：切换环境、卸载或发起新构建时递增，旧轮询据此停止写入状态 */
   const pollRef = useRef(0);
 
@@ -115,14 +113,17 @@ export function EnvironmentDetailPanel({
   }, []);
 
   const loadDockerfile = useCallback(
-    async (version: EnvironmentVersion) => {
+    async (version: EnvironmentVersionResponse) => {
       setDockerfile({ status: "loading" });
       try {
-        const { data } = await fetchEnvironmentDockerfile(
-          host.id,
-          environment.type,
-          environment.name,
-          version.number,
+        const { data } = await api.environmentWrite.dockerfile(
+          {
+            environmentName: environment.name,
+            environmentType: environment.type,
+            host_id: host.id,
+            versionNumber: String(version.number),
+          },
+          LONG_RUNNING_CALL_OPTIONS,
         );
         setDockerfile({ content: data.content, remotePath: data.remote_path, status: "ready" });
       } catch (cause) {
@@ -133,14 +134,17 @@ export function EnvironmentDetailPanel({
   );
 
   const loadBuildLog = useCallback(
-    async (version: EnvironmentVersion) => {
+    async (version: EnvironmentVersionResponse) => {
       setBuildLog({ status: "loading" });
       try {
-        const { data } = await fetchEnvironmentBuildLog(
-          host.id,
-          environment.type,
-          environment.name,
-          version.number,
+        const { data } = await api.environmentWrite.buildLog(
+          {
+            environmentName: environment.name,
+            environmentType: environment.type,
+            host_id: host.id,
+            versionNumber: String(version.number),
+          },
+          LONG_RUNNING_CALL_OPTIONS,
         );
         setBuildLog({ content: data.content, remotePath: data.remote_path, status: "ready" });
       } catch (cause) {
@@ -159,12 +163,12 @@ export function EnvironmentDetailPanel({
         await delay(BUILD_POLL_INTERVAL_MS);
         if (pollRef.current !== token) return;
         try {
-          const { data } = await fetchEnvironmentBuildStatus(
-            host.id,
-            environment.type,
-            environment.name,
-            versionNumber,
-          );
+          const { data } = await api.environmentQuery.buildStatus({
+            environmentName: environment.name,
+            environmentType: environment.type,
+            host_id: host.id,
+            versionNumber: String(versionNumber),
+          });
           if (pollRef.current !== token) return;
           const outcome = resolveBuildStatusOutcome(data, undefined);
           setBuildWatch({ outcome, versionNumber });
@@ -196,15 +200,16 @@ export function EnvironmentDetailPanel({
   );
 
   const handleBuild = useCallback(
-    async (version: EnvironmentVersion) => {
+    async (version: EnvironmentVersionResponse) => {
       setActionError(undefined);
       setPendingBuild(version.number);
       setBuildWatch(undefined);
       try {
         // 202 只表示"已受理"，构建在后台执行；这里不据此显示成功。
-        await startEnvironmentBuild(environment.type, environment.name, {
-          host_id: host.id,
-          version: version.number,
+        await api.environmentBuild.build({
+          body: { host_id: host.id, version: version.number },
+          environmentName: environment.name,
+          environmentType: environment.type,
         });
         setBuildWatch({
           outcome: { kind: "running", version },
@@ -224,7 +229,7 @@ export function EnvironmentDetailPanel({
     [environment.name, environment.type, host.id, watchBuild],
   );
 
-  const columns = useMemo<ExTableColumn<EnvironmentVersion & Record<string, unknown>>[]>(
+  const columns = useMemo<ExTableColumn<EnvironmentVersionResponse & Record<string, unknown>>[]>(
     () => [
       {
         dataIndex: "version",
@@ -370,13 +375,13 @@ export function EnvironmentDetailPanel({
 
       {buildWatch && <BuildWatchNotice watch={buildWatch} />}
 
-      <ExTable<EnvironmentVersion & Record<string, unknown>>
+      <ExTable<EnvironmentVersionResponse & Record<string, unknown>>
         columns={columns}
         locale={{ emptyText: "该环境还没有任何版本" }}
         pagination={false}
         rowKey="number"
         search={false}
-        dataSource={versions as (EnvironmentVersion & Record<string, unknown>)[]}
+        dataSource={versions as (EnvironmentVersionResponse & Record<string, unknown>)[]}
       />
 
       <Flex align="center" gap="small" justify="space-between" wrap>

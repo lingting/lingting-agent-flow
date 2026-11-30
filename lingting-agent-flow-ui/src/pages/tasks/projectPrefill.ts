@@ -15,7 +15,7 @@
  * 环境与版本只在当前执行节点的环境列表已加载时才预填：跨节点的旧选择会被提交校验
  * 拒绝，提前塞进一个该节点并不存在的环境只会制造必然失败的配置。
  */
-import type { Environment, Project } from "@/lib/api";
+import type { EnvironmentResponse, ProjectResponse } from "@agentflow/api";
 import { findTaskEnvironment, usableVersions } from "@/pages/tasks/environments";
 
 /** 可以由项目默认值填充的表单字段 */
@@ -41,8 +41,8 @@ export type ProjectTaskPrefillResult = {
 
 /** 预填输入 */
 export type ProjectTaskPrefillInput = {
-  project?: Project;
-  environments: Environment[];
+  project?: ProjectResponse;
+  environments: EnvironmentResponse[];
   environmentsLoaded: boolean;
   /** 用户显式设置过取值的字段；不传表示全部字段仍使用项目默认值 */
   userOverrides?: readonly ProjectPrefillField[];
@@ -54,7 +54,7 @@ export type ProjectTaskPrefillInput = {
 export const PROJECT_TEXT_FIELDS = ["repository_url", "base_branch", "work_dir"] as const;
 
 /** 取值来源说明：来自项目默认配置 */
-export function projectDefaultSourceLabel(project: Project): string {
+export function projectDefaultSourceLabel(project: ProjectResponse): string {
   return `来自项目「${project.name}」的默认配置`;
 }
 
@@ -147,7 +147,7 @@ export function projectTaskPrefill(input: ProjectTaskPrefillInput): ProjectTaskP
 export function projectFieldSourceLabel(input: {
   applied: boolean;
   overridden: boolean;
-  project?: Project;
+  project?: ProjectResponse;
 }): string | undefined {
   if (input.overridden) return MANUAL_OVERRIDE_LABEL;
   if (input.applied && input.project) return projectDefaultSourceLabel(input.project);

@@ -10,7 +10,7 @@
 import { Alert, Flex, Radio, Space, Tag, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { PlanningRevision } from "@/lib/api";
+import type { PlanningRevisionResponse } from "@agentflow/api";
 import { ImplementationPlanPanel } from "@/pages/planning/components/ImplementationPlanPanel";
 import { PlanningConfirmPanel } from "@/pages/planning/components/PlanningConfirmPanel";
 import { RequirementAnalysisPanel } from "@/pages/planning/components/RequirementAnalysisPanel";
@@ -28,7 +28,7 @@ import {
 
 /** 方案版本预览面板 */
 export function PlanningRevisionPanel(props: {
-  revisions: PlanningRevision[];
+  revisions: PlanningRevisionResponse[];
   /** 当前会话标识，用于确认前置条件判定 */
   sessionID?: string;
   /** 当前会话状态：确认只允许在 preview_ready 上发起 */

@@ -17,7 +17,7 @@
  *
  * 前端不新增状态名，也不把未知取值解释为成功、终态或活动态。
  */
-import type { Task, WorkflowStatusResponse } from "@/lib/api";
+import type { TaskResponse, WorkflowStatusResponse } from "@agentflow/api";
 import {
   isKnownTaskStatus,
   isKnownWorkflowRunStatus,
@@ -95,7 +95,7 @@ export const AUTO_REFRESH_STOPPED_HINT: Record<AutoRefreshStopHintKey, string> =
  * 这里只回答"是否继续刷新"，不会读取或写入任何业务状态。
  */
 export function decideAutoRefresh(input: {
-  task?: Task;
+  task?: TaskResponse;
   workflow?: WorkflowStatusResponse;
 }): AutoRefreshPolicy {
   const { task, workflow } = input;

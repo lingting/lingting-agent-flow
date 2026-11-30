@@ -17,7 +17,7 @@
 import { Alert, Flex, Space, Tag, Typography } from "antd";
 import { LinkButton } from "lingting-react-ui";
 
-import type { TaskEvent } from "@/lib/api";
+import type { EventResponse } from "@agentflow/api";
 import {
   eventRefs,
   eventSummaryText,
@@ -29,7 +29,7 @@ import type { EventTimelineState } from "@/pages/tasks/useExecutionRecords";
 import type { TaskEventStreamState } from "@/pages/tasks/useTaskEventStream";
 
 /** 单条事件行：时间、类型、关联标识与摘要 */
-function EventRow({ event }: { event: TaskEvent }) {
+function EventRow({ event }: { event: EventResponse }) {
   const refs = eventRefs(event);
   return (
     <Flex gap={2} vertical>

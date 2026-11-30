@@ -1,15 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  ApiError,
-  fetchTaskRetryEligibility,
-  retryTask,
-  TASKS_PATH,
-  taskRetryEligibilityPath,
-  taskRetryPath,
-  type RetryEligibilityResponse,
-  type RetryTaskResponse,
-} from "../../src/lib/api";
+import { ApiError, type RetryEligibilityResponse, type RetryTaskResponse } from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "../../src/lib/api-client";
 import {
   acceptRetryResponse,
   beginRetryRequest,
@@ -50,7 +43,7 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
  */
 function eligibility(overrides: Partial<RetryEligibilityResponse> = {}): RetryEligibilityResponse {
   return {
-    blocking: null,
+    blocking: null as unknown as string[],
     can_retry: true,
     summary: "允许开启一次新的执行周期",
     task_id: "task-1",
@@ -69,6 +62,16 @@ function retryResponse(overrides: Partial<RetryTaskResponse> = {}): RetryTaskRes
     workflow_started: true,
     ...overrides,
   } as RetryTaskResponse;
+}
+
+/**
+ * 重试请求体的零值。
+ *
+ * Go 端请求体字段都是非指针类型，省略与传零值等价；SDK 按字段声明把它们标成必填，
+ * 因此调用方必须显式给出全部字段。
+ */
+function emptyRetryBody() {
+  return { plan_timeout_seconds: 0, prompt: "", timeout_seconds: 0, validation_timeout_seconds: 0 };
 }
 
 /** 一份工作流执行记录样本 */
@@ -103,16 +106,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("重试路径构造", () => {
-  it("由任务路径派生重试与资格查询两条不同路径", () => {
-    expect(taskRetryPath("task-1")).toBe(`${TASKS_PATH}/task-1/retry`);
-    expect(taskRetryEligibilityPath("task-1")).toBe(`${TASKS_PATH}/task-1/retry-eligibility`);
-    expect(taskRetryPath("task 1")).toBe(`${TASKS_PATH}/task%201/retry`);
+describe("重试接口路径", () => {
+  it("资格查询与显式重试使用两条不同的真实路径", async () => {
+    const eligibilitySpy = vi.fn(async () => jsonResponse(eligibility()));
+    vi.stubGlobal("fetch", eligibilitySpy);
+    await api.taskRetry.eligibility({ taskID: "task-1" });
+    const [eligibilityTarget] = eligibilitySpy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(eligibilityTarget).toBe("/api/v1/tasks/task-1/retry-eligibility");
+
+    const retrySpy = vi.fn(async () => jsonResponse(retryResponse(), { status: 202 }));
+    vi.stubGlobal("fetch", retrySpy);
+    await api.taskRetry.retry(
+      { body: emptyRetryBody(), taskID: "task-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
+    const [retryTarget] = retrySpy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(retryTarget).toBe("/api/v1/tasks/task-1/retry");
   });
 
-  it("空任务标识直接拒绝，不拼出无效路径", () => {
-    expect(() => taskRetryPath("")).toThrow();
-    expect(() => taskRetryEligibilityPath("   ")).toThrow();
+  it("任务标识按段编码，空格不会被拼成无效路径", async () => {
+    const spy = vi.fn(async () => jsonResponse(eligibility()));
+    vi.stubGlobal("fetch", spy);
+    await api.taskRetry.eligibility({ taskID: "task 1" });
+    const [target] = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(target).toBe("/api/v1/tasks/task%201/retry-eligibility");
   });
 });
 
@@ -121,12 +138,12 @@ describe("重试资格请求", () => {
     const spy = vi.fn(async () => jsonResponse(eligibility()));
     vi.stubGlobal("fetch", spy);
 
-    const { data, request } = await fetchTaskRetryEligibility("task-1");
+    const { data, request } = await api.taskRetry.eligibility({ taskID: "task-1" });
 
-    expect(request).toEqual({ method: "GET", path: `${TASKS_PATH}/task-1/retry-eligibility` });
+    expect(request).toEqual({ method: "GET", path: "/api/v1/tasks/task-1/retry-eligibility" });
     expect(spy).toHaveBeenCalledTimes(1);
     const [target, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
-    expect(target).toBe(`${TASKS_PATH}/task-1/retry-eligibility`);
+    expect(target).toBe("/api/v1/tasks/task-1/retry-eligibility");
     expect(init.method).toBe("GET");
     expect(data.can_retry).toBe(true);
   });
@@ -142,7 +159,7 @@ describe("重试资格请求", () => {
       ),
     );
 
-    await fetchTaskRetryEligibility("task-1").catch((cause: unknown) => {
+    await api.taskRetry.eligibility({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).status).toBe(404);
       expect(describeApiError(cause)).toBe("任务不存在: task-1");
     });
@@ -159,7 +176,7 @@ describe("重试资格请求", () => {
       ),
     );
 
-    await fetchTaskRetryEligibility("task-1").catch((cause: unknown) => {
+    await api.taskRetry.eligibility({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).status).toBe(503);
       expect(describeApiError(cause)).toBe("任务重试服务未初始化");
     });
@@ -171,19 +188,31 @@ describe("显式重试请求", () => {
     const spy = vi.fn(async () => jsonResponse(retryResponse(), { status: 202 }));
     vi.stubGlobal("fetch", spy);
 
-    const { data, request } = await retryTask("task-1", {
-      prompt: "补充说明",
-      timeout_seconds: 600,
-    });
+    const { data, request } = await api.taskRetry.retry(
+      {
+        body: {
+          plan_timeout_seconds: 0,
+          prompt: "补充说明",
+          timeout_seconds: 600,
+          validation_timeout_seconds: 0,
+        },
+        taskID: "task-1",
+      },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
 
-    expect(request).toEqual({ method: "POST", path: `${TASKS_PATH}/task-1/retry` });
+    expect(request).toEqual({ method: "POST", path: "/api/v1/tasks/task-1/retry" });
     const [target, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
-    expect(target).toBe(`${TASKS_PATH}/task-1/retry`);
+    expect(target).toBe("/api/v1/tasks/task-1/retry");
     expect(init.method).toBe("POST");
     const sent = JSON.parse(init.body as string) as Record<string, unknown>;
-    expect(sent).toEqual({ prompt: "补充说明", timeout_seconds: 600 });
-    // 真实接口没有的字段不会被偷偷加上
-    expect(Object.keys(sent)).toEqual(["prompt", "timeout_seconds"]);
+    // 请求体包含服务端声明的全部字段（非指针字段必须显式给出零值），执行参数按调用方给出的取值。
+    expect(sent).toEqual({
+      plan_timeout_seconds: 0,
+      prompt: "补充说明",
+      timeout_seconds: 600,
+      validation_timeout_seconds: 0,
+    });
     expect(data.workflow_started).toBe(true);
   });
 
@@ -196,7 +225,10 @@ describe("显式重试请求", () => {
       );
       vi.stubGlobal("fetch", spy);
 
-      const pending = retryTask("task-1");
+      const pending = api.taskRetry.retry(
+        { body: emptyRetryBody(), taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      );
       let settled = false;
       void pending.then(
         () => {
@@ -227,10 +259,12 @@ describe("显式重试请求", () => {
       ),
     );
 
-    await retryTask("task-1").catch((cause: unknown) => {
-      expect((cause as ApiError).status).toBe(409);
-      expect(describeApiError(cause)).toBe("任务不能重试：status_not_retryable");
-    });
+    await api.taskRetry
+      .retry({ body: emptyRetryBody(), taskID: "task-1" }, LONG_RUNNING_CALL_OPTIONS)
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).status).toBe(409);
+        expect(describeApiError(cause)).toBe("任务不能重试：status_not_retryable");
+      });
   });
 
   it("网络中断被识别为结果不确定，不自动再次提交", async () => {
@@ -243,11 +277,13 @@ describe("显式重试请求", () => {
       }),
     );
 
-    await retryTask("task-1").catch((cause: unknown) => {
-      expect((cause as ApiError).kind).toBe("network");
-      expect(isUncertainRetryError((cause as ApiError).kind)).toBe(true);
-      expect(describeApiError(cause)).toBe("无法连接 AgentFlow 服务，请确认服务已启动后重试。");
-    });
+    await api.taskRetry
+      .retry({ body: emptyRetryBody(), taskID: "task-1" }, LONG_RUNNING_CALL_OPTIONS)
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).kind).toBe("network");
+        expect(isUncertainRetryError((cause as ApiError).kind)).toBe(true);
+        expect(describeApiError(cause)).toBe("无法连接 AgentFlow 服务，请确认服务已启动后重试。");
+      });
     // 客户端只发了一次：没有任何自动重试
     expect(calls).toBe(1);
   });
@@ -287,7 +323,7 @@ describe("重试资格展示", () => {
   });
 
   it("blocking 为 null 时按空列表处理，不当作成功", () => {
-    expect(retryBlockingList(eligibility({ blocking: null }))).toEqual([]);
+    expect(retryBlockingList(eligibility({ blocking: null as unknown as string[] }))).toEqual([]);
     expect(retryBlockingList(eligibility({ blocking: ["lease_held"] }))).toEqual(["lease_held"]);
   });
 

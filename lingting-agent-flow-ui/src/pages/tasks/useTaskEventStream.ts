@@ -14,7 +14,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { taskEventStreamUrl, type TaskEvent } from "@/lib/api";
+import type { EventResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { mergeLiveEvents } from "@/pages/tasks/history";
 
 /** 实时推送通道的状态；与事件加载状态是两件事 */
@@ -34,7 +36,7 @@ export type EventStreamStatus =
 export type TaskEventStreamState = {
   status: EventStreamStatus;
   /** 连接建立后收到的事件，按 `(created_at, id)` 升序、按真实事件 `id` 去重 */
-  events: TaskEvent[];
+  events: EventResponse[];
   /**
    * 连接状态说明。
    *
@@ -83,7 +85,7 @@ export function eventStreamReconnectDelay(failures: number): number {
 }
 
 /** 把一帧数据解析成事件；形状不符时返回 undefined，不把畸形帧当作事件 */
-function parseStreamEvent(data: string): TaskEvent | undefined {
+function parseStreamEvent(data: string): EventResponse | undefined {
   if (!data) return undefined;
   let parsed: unknown;
   try {
@@ -92,7 +94,7 @@ function parseStreamEvent(data: string): TaskEvent | undefined {
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const candidate = parsed as Partial<TaskEvent>;
+  const candidate = parsed as Partial<EventResponse>;
   if (typeof candidate.id !== "number" || !Number.isFinite(candidate.id)) return undefined;
   if (typeof candidate.task_id !== "string" || !candidate.task_id) return undefined;
   if (typeof candidate.event_type !== "string" || !candidate.event_type) return undefined;
@@ -104,7 +106,7 @@ function parseStreamEvent(data: string): TaskEvent | undefined {
     event_type: candidate.event_type,
     created_at: candidate.created_at,
     type_known: candidate.type_known === true,
-  } as TaskEvent;
+  } as EventResponse;
 }
 
 /** 初始状态 */
@@ -172,7 +174,9 @@ export function useTaskEventStream(options: {
       return;
     }
     const generation = generationRef.current;
-    const source = new EventSource(taskEventStreamUrl(target, cursorRef.current));
+    const source = api.eventStream
+      .streamTaskEvents({ afterEventId: cursorRef.current, taskID: target })
+      .open();
     sourceRef.current = source;
     setState((current) => ({
       ...current,

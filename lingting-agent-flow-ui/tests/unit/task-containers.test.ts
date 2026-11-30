@@ -2,14 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
-  TASKS_PATH,
-  disposeTaskContainer,
-  fetchTaskContainers,
-  taskContainerDisposalPath,
-  taskContainersPath,
   type ContainerDisposalResponse,
-  type TaskContainer,
-} from "../../src/lib/api";
+  type TaskContainerResponse,
+} from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "../../src/lib/api-client";
 import {
   CONTAINER_STATE_META,
   DISPOSAL_NOT_RETRY_HINT,
@@ -40,7 +37,7 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 /** 一条容器记录样本，字段与 Go 端 `httpapi.TaskContainerResponse` 一致 */
-function container(overrides: Partial<TaskContainer> = {}): TaskContainer {
+function container(overrides: Partial<TaskContainerResponse> = {}): TaskContainerResponse {
   return {
     created_at: "2026-10-27T08:00:00Z",
     detached: false,
@@ -74,30 +71,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("容器接口路径构造", () => {
-  it("由任务路径派生容器集合路径", () => {
-    expect(taskContainersPath("task-1")).toBe(`${TASKS_PATH}/task-1/containers`);
+describe("容器接口路径", () => {
+  it("处置路径包含真实容器标识与动作", async () => {
+    const spy = vi.fn(async () => jsonResponse(disposalResponse()));
+    vi.stubGlobal("fetch", spy);
+
+    await api.taskContainer.delete(
+      { containerID: "container-1", taskID: "task-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
+    await api.taskContainer.detach(
+      { containerID: "container-1", taskID: "task-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
+
+    const calls = spy.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0]?.[0]).toBe("/api/v1/tasks/task-1/containers/container-1/delete");
+    expect(calls[1]?.[0]).toBe("/api/v1/tasks/task-1/containers/container-1/detach");
   });
 
-  it("处置路径包含真实容器标识与动作", () => {
-    expect(taskContainerDisposalPath("task-1", "container-1", "delete")).toBe(
-      `${TASKS_PATH}/task-1/containers/container-1/delete`,
-    );
-    expect(taskContainerDisposalPath("task-1", "container-1", "detach")).toBe(
-      `${TASKS_PATH}/task-1/containers/container-1/detach`,
-    );
-  });
+  it("任务与容器标识都被 URL 编码", async () => {
+    const spy = vi.fn(async () => jsonResponse(disposalResponse()));
+    vi.stubGlobal("fetch", spy);
 
-  it("任务与容器标识都被 URL 编码", () => {
-    expect(taskContainerDisposalPath("task 1", "container/1", "delete")).toBe(
-      `${TASKS_PATH}/task%201/containers/container%2F1/delete`,
+    await api.taskContainer.delete(
+      { containerID: "container/1", taskID: "task 1" },
+      LONG_RUNNING_CALL_OPTIONS,
     );
-  });
 
-  it("空标识与未知动作直接拒绝，不拼出会命中其他资源的路径", () => {
-    expect(() => taskContainersPath("")).toThrow();
-    expect(() => taskContainerDisposalPath("task-1", "", "delete")).toThrow();
-    expect(() => taskContainerDisposalPath("task-1", "container-1", "stop" as never)).toThrow();
+    const [target] = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(target).toBe("/api/v1/tasks/task%201/containers/container%2F1/delete");
   });
 });
 
@@ -106,9 +109,9 @@ describe("容器查询请求", () => {
     const spy = vi.fn(async () => jsonResponse({ records: [container()], total: 1 }));
     vi.stubGlobal("fetch", spy);
 
-    const { data, request } = await fetchTaskContainers("task-1");
+    const { data, request } = await api.taskContainer.list({ taskID: "task-1" });
 
-    expect(request).toEqual({ method: "GET", path: `${TASKS_PATH}/task-1/containers` });
+    expect(request).toEqual({ method: "GET", path: "/api/v1/tasks/task-1/containers" });
     expect(spy).toHaveBeenCalledTimes(1);
     expect(data.total).toBe(1);
     expect(data.records[0]?.id).toBe("container-1");
@@ -122,7 +125,7 @@ describe("容器查询请求", () => {
       ),
     );
 
-    await fetchTaskContainers("task-1").catch((cause: unknown) => {
+    await api.taskContainer.list({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).status).toBe(404);
       expect(describeApiError(cause)).toBe("任务不存在");
     });
@@ -133,7 +136,7 @@ describe("容器查询请求", () => {
       "fetch",
       vi.fn(async () => new Response("", { status: 200 })),
     );
-    await fetchTaskContainers("task-1").catch((cause: unknown) => {
+    await api.taskContainer.list({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).kind).toBe("invalid_response");
     });
   });
@@ -144,14 +147,20 @@ describe("容器处置请求", () => {
     const spy = vi.fn(async () => jsonResponse(disposalResponse()));
     vi.stubGlobal("fetch", spy);
 
-    await disposeTaskContainer("task-1", "container-1", "delete");
-    await disposeTaskContainer("task-1", "container-1", "detach");
+    await api.taskContainer.delete(
+      { containerID: "container-1", taskID: "task-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
+    await api.taskContainer.detach(
+      { containerID: "container-1", taskID: "task-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
 
     expect(spy).toHaveBeenCalledTimes(2);
     const calls = spy.mock.calls as unknown as [string, RequestInit][];
-    expect(calls[0]?.[0]).toBe(`${TASKS_PATH}/task-1/containers/container-1/delete`);
+    expect(calls[0]?.[0]).toBe("/api/v1/tasks/task-1/containers/container-1/delete");
     expect(calls[0]?.[1].method).toBe("POST");
-    expect(calls[1]?.[0]).toBe(`${TASKS_PATH}/task-1/containers/container-1/detach`);
+    expect(calls[1]?.[0]).toBe("/api/v1/tasks/task-1/containers/container-1/detach");
     expect(calls[1]?.[1].method).toBe("POST");
   });
 
@@ -160,7 +169,10 @@ describe("容器处置请求", () => {
     vi.stubGlobal("fetch", spy);
     vi.useFakeTimers();
     try {
-      await disposeTaskContainer("task-1", "container-1", "delete");
+      await api.taskContainer.delete(
+        { containerID: "container-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      );
       vi.advanceTimersByTime(120_000);
     } finally {
       vi.useRealTimers();
@@ -184,11 +196,13 @@ describe("容器处置请求", () => {
       ),
     );
 
-    await disposeTaskContainer("task-1", "container-1", "delete").catch((cause: unknown) => {
-      expect((cause as ApiError).status).toBe(409);
-      expect((cause as ApiError).kind).toBe("http");
-      expect(describeApiError(cause)).toContain("归属校验未通过");
-    });
+    await api.taskContainer
+      .delete({ containerID: "container-1", taskID: "task-1" }, LONG_RUNNING_CALL_OPTIONS)
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).status).toBe(409);
+        expect((cause as ApiError).kind).toBe("http");
+        expect(describeApiError(cause)).toContain("归属校验未通过");
+      });
   });
 
   it("网络中断只发出一次请求，不自动重发", async () => {
@@ -197,9 +211,11 @@ describe("容器处置请求", () => {
     });
     vi.stubGlobal("fetch", spy);
 
-    await disposeTaskContainer("task-1", "container-1", "delete").catch((cause: unknown) => {
-      expect((cause as ApiError).kind).toBe("network");
-    });
+    await api.taskContainer
+      .delete({ containerID: "container-1", taskID: "task-1" }, LONG_RUNNING_CALL_OPTIONS)
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).kind).toBe("network");
+      });
 
     expect(spy).toHaveBeenCalledTimes(1);
   });

@@ -14,7 +14,7 @@
 import { Alert, Descriptions, Flex, Space, Typography } from "antd";
 import { Button } from "lingting-react-ui";
 
-import type { CodeSaveVerifyResponse } from "@/lib/api";
+import type { CodeSaveVerifyResponse } from "@agentflow/api";
 import { CodeSaveStatusTag as StatusTag } from "@/pages/tasks/CodeSaveStatusTag";
 import { CODE_SAVE_RECOVERY_DICT, type CodeSaveStatusMeta } from "@/pages/tasks/codeSaves";
 import {

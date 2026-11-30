@@ -16,14 +16,14 @@ import type { ColumnsType } from "antd/es/table";
 import { Button, useRouter } from "lingting-react-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import {
-  fetchProjectRequirements,
-  fetchRequirement,
-  type ConfirmedRequirement,
-  type ConfirmedTask,
-  type Project,
-  type RequirementProgressResponse,
-} from "@/lib/api";
+import type {
+  ProjectResponse,
+  RequirementProgressResponse,
+  RequirementResponse,
+  RequirementTaskResponse,
+} from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { describeProjectExecutionError } from "@/pages/projects/useProjectExecution";
 import { useProjects } from "@/pages/projects/useProjects";
 import {
@@ -49,13 +49,13 @@ export function RequirementsPage() {
   const { navigate } = useRouter();
   const projects = useProjects();
   const [projectID, setProjectID] = useState<string>();
-  const [requirements, setRequirements] = useState<ConfirmedRequirement[]>([]);
+  const [requirements, setRequirements] = useState<RequirementResponse[]>([]);
   const [listError, setListError] = useState<string>();
   const [listLoading, setListLoading] = useState(false);
   const [selectedID, setSelectedID] = useState<string | undefined>(readRequirementIDFromLocation);
   const [detail, setDetail] = useState<{
-    requirement: ConfirmedRequirement;
-    tasks: ConfirmedTask[];
+    requirement: RequirementResponse;
+    tasks: RequirementTaskResponse[];
   }>();
   const [detailError, setDetailError] = useState<string>();
   const [detailLoading, setDetailLoading] = useState(false);
@@ -71,7 +71,7 @@ export function RequirementsPage() {
     setListLoading(true);
     setListError(undefined);
     try {
-      const { data } = await fetchProjectRequirements(targetProjectID);
+      const { data } = await api.requirement.listByProject({ projectID: targetProjectID });
       setRequirements(data.records);
     } catch (cause) {
       setRequirements([]);
@@ -86,7 +86,7 @@ export function RequirementsPage() {
       setDetailLoading(true);
       setDetailError(undefined);
       try {
-        const { data } = await fetchRequirement(requirementID);
+        const { data } = await api.requirement.detail({ requirementID });
         setDetail(data);
         applyDetailProject(data.requirement.project_id);
       } catch (cause) {
@@ -129,7 +129,7 @@ export function RequirementsPage() {
     void loadDetail(selectedID);
   }, [loadDetail, selectedID]);
 
-  const requirementColumns = useMemo<ColumnsType<ConfirmedRequirement>>(
+  const requirementColumns = useMemo<ColumnsType<RequirementResponse>>(
     () => [
       {
         dataIndex: "title",
@@ -151,7 +151,7 @@ export function RequirementsPage() {
     [],
   );
 
-  const taskColumns = useMemo<ColumnsType<ConfirmedTask>>(
+  const taskColumns = useMemo<ColumnsType<RequirementTaskResponse>>(
     () => [
       {
         dataIndex: "requirement_sequence",
@@ -204,7 +204,7 @@ export function RequirementsPage() {
         <Flex gap={4} vertical>
           <Typography.Text type="secondary">项目</Typography.Text>
           <Select
-            options={projects.projects.map((project: Project) => ({
+            options={projects.projects.map((project: ProjectResponse) => ({
               label: `${project.name}（${project.id}）`,
               value: project.id,
             }))}
@@ -237,7 +237,7 @@ export function RequirementsPage() {
         <Alert description={listError} showIcon title="加载需求列表失败" type="error" />
       )}
 
-      <Table<ConfirmedRequirement>
+      <Table<RequirementResponse>
         columns={requirementColumns}
         dataSource={requirements}
         loading={listLoading}
@@ -299,7 +299,7 @@ export function RequirementsPage() {
           )}
           {progress.status === "ready" && <RequirementProgressPanel progress={progress.progress} />}
 
-          <Table<ConfirmedTask>
+          <Table<RequirementTaskResponse>
             columns={taskColumns}
             dataSource={detail.tasks}
             locale={{ emptyText: "该需求还没有正式任务" }}

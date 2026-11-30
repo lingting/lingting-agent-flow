@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  ApiError,
-  fetchTaskResumeEligibility,
-  TASKS_PATH,
-  taskResumeEligibilityPath,
-  type ResumeEligibilityResponse,
-} from "../../src/lib/api";
+import { ApiError, type ResumeEligibilityResponse } from "@agentflow/api";
+
+import { api } from "../../src/lib/api-client";
 import {
   CODE_SAVE_RESUME_ACTION_META,
   codeSaveResumeActionMeta,
@@ -51,7 +47,7 @@ function eligibility(
   overrides: Partial<ResumeEligibilityResponse> = {},
 ): ResumeEligibilityResponse {
   return {
-    blocking: null,
+    blocking: null as unknown as string[],
     can_resume: true,
     code_save_action: "proceed",
     code_save_records: [],
@@ -86,27 +82,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("续跑资格路径构造", () => {
-  it("由任务路径派生并编码任务标识", () => {
-    expect(taskResumeEligibilityPath("task-1")).toBe(`${TASKS_PATH}/task-1/resume-eligibility`);
-    expect(taskResumeEligibilityPath("task 1")).toBe(`${TASKS_PATH}/task%201/resume-eligibility`);
-  });
+describe("续跑资格路径", () => {
+  it("任务标识按段编码，空格不会被拼成无效路径", async () => {
+    const spy = vi.fn(async () => jsonResponse(eligibility()));
+    vi.stubGlobal("fetch", spy);
 
-  it("空任务标识直接拒绝，不拼出无效路径", () => {
-    expect(() => taskResumeEligibilityPath("")).toThrow();
-    expect(() => taskResumeEligibilityPath("   ")).toThrow();
+    await api.resumeEligibility.get({ taskID: "task 1" });
+
+    const [target] = spy.mock.calls[0] as unknown as [string];
+    expect(target).toBe("/api/v1/tasks/task%201/resume-eligibility");
   });
 
   it("请求只发出一次 GET，路径为任务下的 resume-eligibility", async () => {
     const spy = vi.fn(async () => jsonResponse(eligibility()));
     vi.stubGlobal("fetch", spy);
 
-    const { data, request } = await fetchTaskResumeEligibility("task-1");
-
-    expect(request).toEqual({ method: "GET", path: `${TASKS_PATH}/task-1/resume-eligibility` });
+    const { data, request } = await api.resumeEligibility.get({ taskID: "task-1" });
+    expect(request).toEqual({ method: "GET", path: "/api/v1/tasks/task-1/resume-eligibility" });
     expect(spy).toHaveBeenCalledTimes(1);
     const [target] = spy.mock.calls[0] as unknown as [string];
-    expect(target).toBe(`${TASKS_PATH}/task-1/resume-eligibility`);
+    expect(target).toBe("/api/v1/tasks/task-1/resume-eligibility");
     expect(data.can_resume).toBe(true);
   });
 });
@@ -133,7 +128,7 @@ describe("响应解析", () => {
       ),
     );
 
-    const { data } = await fetchTaskResumeEligibility("task-1");
+    const { data } = await api.resumeEligibility.get({ taskID: "task-1" });
 
     expect(data.can_resume).toBe(false);
     expect(data.blocking).toEqual(["container_missing", "code_save_indeterminate"]);
@@ -164,7 +159,7 @@ describe("响应解析", () => {
       ),
     );
 
-    const { data } = await fetchTaskResumeEligibility("task-1");
+    const { data } = await api.resumeEligibility.get({ taskID: "task-1" });
     const record = data.code_save_records[0]!;
 
     expect(record.commit_status).toBe("succeeded");
@@ -177,10 +172,17 @@ describe("响应解析", () => {
   it("blocking / next_actions 为 null 时按空列表处理，不当作成功", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jsonResponse(eligibility({ blocking: null, next_actions: null }))),
+      vi.fn(async () =>
+        jsonResponse(
+          eligibility({
+            blocking: null as unknown as string[],
+            next_actions: null as unknown as string[],
+          }),
+        ),
+      ),
     );
 
-    const { data } = await fetchTaskResumeEligibility("task-1");
+    const { data } = await api.resumeEligibility.get({ taskID: "task-1" });
 
     expect(data.blocking).toBeNull();
     expect(resumeBlockingList(data)).toEqual([]);
@@ -193,7 +195,7 @@ describe("响应解析", () => {
       vi.fn(async () => jsonResponse(eligibility({ run: undefined }))),
     );
 
-    const { data } = await fetchTaskResumeEligibility("task-1");
+    const { data } = await api.resumeEligibility.get({ taskID: "task-1" });
 
     expect(data.run).toBeUndefined();
     expect("run" in data).toBe(false);
@@ -226,7 +228,7 @@ describe("响应解析", () => {
       ),
     );
 
-    const { data } = await fetchTaskResumeEligibility("task-1");
+    const { data } = await api.resumeEligibility.get({ taskID: "task-1" });
 
     expect(data.run?.run_id).toBe("run-1");
     expect(data.run?.status).toBe("blocked");
@@ -247,8 +249,8 @@ describe("查询错误处理", () => {
       ),
     );
 
-    await expect(fetchTaskResumeEligibility("task-1")).rejects.toBeInstanceOf(ApiError);
-    await fetchTaskResumeEligibility("task-1").catch((cause: unknown) => {
+    await expect(api.resumeEligibility.get({ taskID: "task-1" })).rejects.toBeInstanceOf(ApiError);
+    await api.resumeEligibility.get({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).status).toBe(404);
       expect(describeApiError(cause)).toBe("任务不存在: task-1");
     });
@@ -265,7 +267,7 @@ describe("查询错误处理", () => {
       ),
     );
 
-    await fetchTaskResumeEligibility("task-1").catch((cause: unknown) => {
+    await api.resumeEligibility.get({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).status).toBe(503);
       expect(describeApiError(cause)).toBe("续跑资格服务未初始化");
     });
@@ -279,7 +281,7 @@ describe("查询错误处理", () => {
       }),
     );
 
-    await fetchTaskResumeEligibility("task-1").catch((cause: unknown) => {
+    await api.resumeEligibility.get({ taskID: "task-1" }).catch((cause: unknown) => {
       expect((cause as ApiError).kind).toBe("network");
       expect(describeApiError(cause)).toBe("无法连接 AgentFlow 服务，请确认服务已启动后重试。");
     });
@@ -372,7 +374,7 @@ describe("阻塞原因展示", () => {
       ),
     );
 
-    const { data } = await fetchTaskResumeEligibility("task-1");
+    const { data } = await api.resumeEligibility.get({ taskID: "task-1" });
     const labels = resumeBlockingList(data).map((code) => resumeBlockingMeta(code).label);
 
     expect(labels).toEqual([

@@ -9,13 +9,15 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Descriptions, Flex, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchSettingsConfig, type SettingsConfigResponse } from "@/lib/api";
+import { ApiError, type RuntimeConfig } from "@agentflow/api";
 import { Button } from "lingting-react-ui";
+
+import { api } from "@/lib/api-client";
 
 /** 基础配置查询状态：失败与"没有配置"是两件不同的事，不合并 */
 type BasicConfigState =
   | { status: "loading" }
-  | { status: "ready"; config: SettingsConfigResponse }
+  | { status: "ready"; config: RuntimeConfig }
   | { status: "error"; error: string };
 
 /** 把未知错误转成可读说明，保留服务端返回的真实原因 */
@@ -55,7 +57,8 @@ export function BasicConfigPanel() {
     const requestID = requestRef.current + 1;
     requestRef.current = requestID;
     const controller = new AbortController();
-    fetchSettingsConfig({ signal: controller.signal })
+    api.settings
+      .get({ signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ config: data, status: "ready" });

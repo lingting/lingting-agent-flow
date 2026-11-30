@@ -1,30 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  abandonPlanningSession,
   ApiError,
-  createPlanningSession,
-  fetchPlanningMessages,
-  fetchPlanningRevisions,
-  fetchPlanningSession,
-  fetchPlanningSessions,
-  PLANNING_SESSIONS_PATH,
-  planningAbandonPath,
-  planningAnalysisPath,
-  planningAnalysisRetryPath,
-  planningMessagesPath,
-  planningRevisionsPath,
-  planningSessionPath,
-  retryPlanningAnalysis,
-  runPlanningAnalysis,
-  submitPlanningMessage,
   type ImplementationPlan,
   type PlanningAnalysisResponse,
-  type PlanningMessage,
-  type PlanningRevision,
-  type PlanningSession,
+  type PlanningMessageResponse,
+  type PlanningRevisionResponse,
+  type PlanningSessionResponse,
   type RequirementAnalysis,
-} from "../../src/lib/api";
+} from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "../../src/lib/api-client";
 import {
   describePlanningActionError,
   describePlanningComposerState,
@@ -99,7 +85,9 @@ function samplePlan(overrides: Partial<ImplementationPlan> = {}): Implementation
 }
 
 /** 方案版本快照 */
-function sampleRevision(overrides: Partial<PlanningRevision> = {}): PlanningRevision {
+function sampleRevision(
+  overrides: Partial<PlanningRevisionResponse> = {},
+): PlanningRevisionResponse {
   return {
     created_at: "2026-11-08T02:00:00Z",
     id: "revision-1",
@@ -113,7 +101,7 @@ function sampleRevision(overrides: Partial<PlanningRevision> = {}): PlanningRevi
 }
 
 /** 规划会话 */
-function sampleSession(overrides: Partial<PlanningSession> = {}): PlanningSession {
+function sampleSession(overrides: Partial<PlanningSessionResponse> = {}): PlanningSessionResponse {
   return {
     created_at: "2026-11-08T02:00:00Z",
     id: "session-1",
@@ -125,7 +113,7 @@ function sampleSession(overrides: Partial<PlanningSession> = {}): PlanningSessio
 }
 
 /** 规划消息 */
-function sampleMessage(overrides: Partial<PlanningMessage> = {}): PlanningMessage {
+function sampleMessage(overrides: Partial<PlanningMessageResponse> = {}): PlanningMessageResponse {
   return {
     content: "请实现需求工作台",
     created_at: "2026-11-08T02:00:00Z",
@@ -154,23 +142,14 @@ afterEach(() => {
 });
 
 describe("规划接口路径", () => {
-  it("集合路径挂在 /api/v1/planning/sessions 下", () => {
-    expect(PLANNING_SESSIONS_PATH).toBe("/api/v1/planning/sessions");
-  });
+  it("会话标识按段编码，空格不会被拼成无效路径", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ session: sampleSession() }));
+    vi.stubGlobal("fetch", fetchMock);
 
-  it("子资源路径按段编码，空标识直接报错", () => {
-    expect(planningSessionPath("session-1")).toBe("/api/v1/planning/sessions/session-1");
-    expect(planningSessionPath("a b")).toBe("/api/v1/planning/sessions/a%20b");
-    expect(planningMessagesPath("session-1")).toBe("/api/v1/planning/sessions/session-1/messages");
-    expect(planningRevisionsPath("session-1")).toBe(
-      "/api/v1/planning/sessions/session-1/revisions",
-    );
-    expect(planningAnalysisPath("session-1")).toBe("/api/v1/planning/sessions/session-1/analysis");
-    expect(planningAnalysisRetryPath("session-1")).toBe(
-      "/api/v1/planning/sessions/session-1/analysis/retry",
-    );
-    expect(planningAbandonPath("session-1")).toBe("/api/v1/planning/sessions/session-1/abandon");
-    expect(() => planningSessionPath("  ")).toThrow("规划会话标识不能为空");
+    await api.planningSession.detail({ sessionID: "a b" });
+
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/v1/planning/sessions/a%20b");
   });
 });
 
@@ -181,10 +160,10 @@ describe("规划接口请求", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await createPlanningSession({ project_id: "demo-service" });
+    const { data } = await api.planningSession.create({ body: { project_id: "demo-service" } });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(PLANNING_SESSIONS_PATH);
+    expect(url).toBe("/api/v1/planning/sessions");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({ project_id: "demo-service" });
     expect(data.session.id).toBe("session-1");
@@ -194,22 +173,21 @@ describe("规划接口请求", () => {
     const fetchMock = vi.fn(async () => jsonResponse({ records: [sampleSession()], total: 1 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await fetchPlanningSessions("demo service");
+    const { data } = await api.planningSession.list({ project_id: "demo service" });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`${PLANNING_SESSIONS_PATH}?project_id=demo%20service`);
+    expect(url).toBe("/api/v1/planning/sessions?project_id=demo%20service");
     expect(init.method ?? "GET").toBe("GET");
     expect(data.records).toHaveLength(1);
-    expect(() => fetchPlanningSessions("  ")).toThrow("查询规划会话必须指定项目标识");
   });
 
   it("查询会话详情、消息与方案版本使用各自的 GET 路径", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({}));
     vi.stubGlobal("fetch", fetchMock);
 
-    await fetchPlanningSession("session-1");
-    await fetchPlanningMessages("session-1");
-    await fetchPlanningRevisions("session-1");
+    await api.planningSession.detail({ sessionID: "session-1" });
+    await api.planningSession.listMessages({ sessionID: "session-1" });
+    await api.planningSession.listRevisions({ sessionID: "session-1" });
 
     const requests = fetchMock.mock.calls.map((call) => call as unknown as [string, RequestInit]);
     expect(requests.map((request) => request[0])).toEqual([
@@ -231,7 +209,10 @@ describe("规划接口请求", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await submitPlanningMessage("session-1", { content: "请实现需求工作台" });
+    const { data } = await api.planningSession.submitMessage({
+      body: { content: "请实现需求工作台" },
+      sessionID: "session-1",
+    });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/planning/sessions/session-1/messages");
@@ -244,7 +225,10 @@ describe("规划接口请求", () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleAnalysisResponse()));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await runPlanningAnalysis("session-1", { host_id: "host-a" });
+    const { data } = await api.planningAnalysis.analyze(
+      { body: { host_id: "host-a" }, sessionID: "session-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/planning/sessions/session-1/analysis");
@@ -257,7 +241,10 @@ describe("规划接口请求", () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleAnalysisResponse()));
     vi.stubGlobal("fetch", fetchMock);
 
-    await runPlanningAnalysis("session-1");
+    await api.planningAnalysis.analyze(
+      { body: { host_id: "" }, sessionID: "session-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ host_id: "" });
@@ -267,8 +254,14 @@ describe("规划接口请求", () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleAnalysisResponse()));
     vi.stubGlobal("fetch", fetchMock);
 
-    await retryPlanningAnalysis("session-1", {});
-    await retryPlanningAnalysis("session-1", { content: "补充一条约束", host_id: " host-a " });
+    await api.planningAnalysis.retryAnalysis(
+      { body: { content: "", host_id: "" }, sessionID: "session-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
+    await api.planningAnalysis.retryAnalysis(
+      { body: { content: "补充一条约束", host_id: "host-a" }, sessionID: "session-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
 
     const first = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(first[0]).toBe("/api/v1/planning/sessions/session-1/analysis/retry");
@@ -289,7 +282,7 @@ describe("规划接口请求", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await abandonPlanningSession("session-1");
+    const { data } = await api.planningSession.abandon({ sessionID: "session-1" });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/planning/sessions/session-1/abandon");
@@ -316,7 +309,10 @@ describe("长时间分析请求", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const pending = runPlanningAnalysis("session-1", { host_id: "host-a" });
+    const pending = api.planningAnalysis.analyze(
+      { body: { host_id: "host-a" }, sessionID: "session-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
     await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
 
     const signal = captured?.signal as AbortSignal | undefined;
@@ -339,7 +335,10 @@ describe("长时间分析请求", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const pending = retryPlanningAnalysis("session-1");
+    const pending = api.planningAnalysis.retryAnalysis(
+      { body: { content: "", host_id: "" }, sessionID: "session-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
     await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
 
     const signal = captured?.signal as AbortSignal | undefined;
@@ -360,7 +359,9 @@ describe("规划接口错误分类", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const error = await runPlanningAnalysis("session-1").catch((cause: unknown) => cause);
+    const error = await api.planningAnalysis
+      .analyze({ body: { host_id: "" }, sessionID: "session-1" }, LONG_RUNNING_CALL_OPTIONS)
+      .catch((cause: unknown) => cause);
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).kind).toBe("http");
@@ -387,8 +388,12 @@ describe("规划接口错误分类", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    const serverError = await fetchPlanningSession("session-1").catch((cause: unknown) => cause);
-    const unavailable = await fetchPlanningSession("session-1").catch((cause: unknown) => cause);
+    const serverError = await api.planningSession
+      .detail({ sessionID: "session-1" })
+      .catch((cause: unknown) => cause);
+    const unavailable = await api.planningSession
+      .detail({ sessionID: "session-1" })
+      .catch((cause: unknown) => cause);
 
     expect((serverError as ApiError).status).toBe(500);
     expect((serverError as ApiError).code).toBe("execution_not_persisted");
@@ -402,7 +407,9 @@ describe("规划接口错误分类", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const error = await fetchPlanningSessions("demo-service").catch((cause: unknown) => cause);
+    const error = await api.planningSession
+      .list({ project_id: "demo-service" })
+      .catch((cause: unknown) => cause);
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).kind).toBe("network");

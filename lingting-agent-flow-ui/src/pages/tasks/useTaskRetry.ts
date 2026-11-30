@@ -22,12 +22,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
-  fetchTaskRetryEligibility,
-  retryTask,
   type RetryEligibilityResponse,
   type RetryTaskRequest,
   type RetryTaskResponse,
-} from "@/lib/api";
+} from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   acceptRetryResponse,
   beginRetryRequest,
@@ -138,7 +138,8 @@ export function useTaskRetry(options: UseTaskRetryOptions): TaskRetry {
 
     const ticket = beginRetryRequest(gateRef.current, trimmed);
     const controller = new AbortController();
-    fetchTaskRetryEligibility(trimmed, { signal: controller.signal })
+    api.taskRetry
+      .eligibility({ taskID: trimmed }, { signal: controller.signal })
       .then(({ data }) => {
         if (
           !acceptRetryResponse(
@@ -178,7 +179,7 @@ export function useTaskRetry(options: UseTaskRetryOptions): TaskRetry {
 
   /** 发起一次显式重试：资格未确认或已在途时直接返回，不发送请求 */
   const retry = useCallback(
-    async (body: RetryTaskRequest = {}) => {
+    async (body: Partial<RetryTaskRequest> = {}) => {
       if (runningRef.current) return;
       const target = activeTaskRef.current;
       const snapshot = snapshotRef.current;
@@ -187,7 +188,19 @@ export function useTaskRetry(options: UseTaskRetryOptions): TaskRetry {
       runningRef.current = true;
       setOperation({ running: true });
       try {
-        const { data } = await retryTask(target, body);
+        const { data } = await api.taskRetry.retry(
+          {
+            body: {
+              plan_timeout_seconds: 0,
+              prompt: "",
+              timeout_seconds: 0,
+              validation_timeout_seconds: 0,
+              ...body,
+            },
+            taskID: target,
+          },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         if (!mountedRef.current || activeTaskRef.current !== target) return;
         setOperation({ outcome: data, running: false });
       } catch (cause) {

@@ -9,7 +9,9 @@
 import { Alert, Checkbox, Flex, Input, Modal, Switch, Tag, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 
-import { fetchRole, type Role, type RoleDetail, type ToolPermission, updateRole } from "@/lib/api";
+import { type RoleDetailResponse, type RoleResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import {
   clampToCeiling,
   describeRoleError,
@@ -23,19 +25,19 @@ import { roleTypeLabel } from "@/pages/tasks/selectors";
 
 export type RoleEditModalProps = {
   /** 目标角色；为空时不打开对话框 */
-  role?: Role;
+  role?: RoleResponse;
   onCancel: () => void;
   /** 保存成功后回调，调用方据此重新读取角色列表 */
-  onSaved: (role: RoleDetail) => void;
+  onSaved: (role: RoleDetailResponse) => void;
   open: boolean;
 };
 
 export function RoleEditModal({ onCancel, onSaved, open, role }: RoleEditModalProps) {
-  const [detail, setDetail] = useState<RoleDetail>();
+  const [detail, setDetail] = useState<RoleDetailResponse>();
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState("");
   const [enabled, setEnabled] = useState(true);
-  const [permissions, setPermissions] = useState<ToolPermission[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [allowTools, setAllowTools] = useState<string[]>([]);
   const [denyTools, setDenyTools] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -59,7 +61,8 @@ export function RoleEditModal({ onCancel, onSaved, open, role }: RoleEditModalPr
     setError(undefined);
     setNotice(undefined);
     setLoading(true);
-    fetchRole(roleID)
+    api.role
+      .detail({ roleID })
       .then(({ data }) => {
         if (loadRef.current !== requestID) return;
         setDetail(data);
@@ -105,15 +108,18 @@ export function RoleEditModal({ onCancel, onSaved, open, role }: RoleEditModalPr
     setError(undefined);
     setNotice(undefined);
     try {
-      const { data } = await updateRole(detail.id, {
-        enabled,
-        model,
-        system_prompt: prompt,
-        tools_policy: {
-          allow_tools: allowTools,
-          deny_tools: denyTools,
-          permissions,
+      const { data } = await api.role.update({
+        body: {
+          enabled,
+          model,
+          system_prompt: prompt,
+          tools_policy: {
+            allow_tools: allowTools,
+            deny_tools: denyTools,
+            permissions,
+          },
         },
+        roleID: detail.id,
       });
       setDetail(data);
       setPrompt(data.system_prompt);

@@ -1,7 +1,7 @@
 import { Descriptions, Flex, Space, Typography } from "antd";
 import { DictTag, type DictItem } from "lingting-react-ui";
 
-import type { Host, ValidationCheck } from "@/lib/api";
+import type { HostResponse, ValidationCheck } from "@agentflow/api";
 import {
   checkStatusMeta,
   CHECK_STATUS_META,
@@ -82,7 +82,7 @@ function CheckBlock({ check }: { check: ValidationCheck }) {
  * 只展示接口真实返回的字段：总体状态、摘要、三项检查结果与能力边界说明。
  * 详情缺失时给出明确提示，不把缺失当成通过。
  */
-export function HostValidationPanel({ host }: { host: Host }) {
+export function HostValidationPanel({ host }: { host: HostResponse }) {
   const meta = validationStatusMeta(host.validation_status);
   const details = host.validation_details;
   return (

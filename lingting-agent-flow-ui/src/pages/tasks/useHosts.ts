@@ -6,16 +6,18 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchHosts, type Host } from "@/lib/api";
+import { ApiError, type HostResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 执行节点查询状态 */
 export type HostQueryState =
   /** 首次加载尚未开始或正在加载 */
-  | { status: "loading"; hosts: Host[] }
+  | { status: "loading"; hosts: HostResponse[] }
   /** 查询成功；列表可能为空，表示服务端还没有登记任何节点 */
-  | { status: "ready"; hosts: Host[] }
+  | { status: "ready"; hosts: HostResponse[] }
   /** 查询失败；错误来自接口，不是空列表 */
-  | { status: "error"; hosts: Host[]; error: string };
+  | { status: "error"; hosts: HostResponse[]; error: string };
 
 /** 把未知错误转成可读说明，保留服务端返回的业务提示 */
 export function describeHostQueryError(error: unknown): string {
@@ -49,7 +51,8 @@ export function useHosts(): HostQueryState & { reload: () => void } {
     const requestID = requestRef.current + 1;
     requestRef.current = requestID;
     const controller = new AbortController();
-    fetchHosts({ signal: controller.signal })
+    api.host
+      .list({ signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ hosts: data.records, status: "ready" });

@@ -10,7 +10,7 @@
 import { Alert, Flex, Space, Tag, Tooltip, Typography } from "antd";
 import { Button } from "lingting-react-ui";
 
-import type { PlanningSession } from "@/lib/api";
+import type { PlanningSessionResponse } from "@agentflow/api";
 import type {
   PlanningRunAction,
   PlanningRunState,
@@ -46,7 +46,7 @@ function errorAlertType(error: PlanningErrorFacts): "error" | "warning" {
 
 /** 会话状态面板 */
 export function PlanningSessionStatusPanel(props: {
-  session: PlanningSession;
+  session: PlanningSessionResponse;
   stage: PlanningStageDescription;
   capabilities: PlanningCapabilities;
   run: PlanningRunState;

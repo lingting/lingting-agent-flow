@@ -10,12 +10,12 @@
 import { Alert, Flex, Space, Typography } from "antd";
 import { LinkButton } from "lingting-react-ui";
 
-import type { RepairCycle } from "@/lib/api";
+import type { RepairCycleResponse } from "@agentflow/api";
 import { REPAIR_CYCLE_EMPTY_TEXT, repairCycleDisplay } from "@/pages/tasks/history";
 import type { LoadState } from "@/pages/tasks/useExecutionRecords";
 
 /** 单个周期行 */
-function RepairCycleRow({ cycle }: { cycle: RepairCycle }) {
+function RepairCycleRow({ cycle }: { cycle: RepairCycleResponse }) {
   const display = repairCycleDisplay(cycle);
   return (
     <Flex
@@ -55,7 +55,7 @@ export function RepairCyclePanel({
   state,
 }: {
   onReload: () => void;
-  state: LoadState<RepairCycle[]>;
+  state: LoadState<RepairCycleResponse[]>;
 }) {
   if (state.status === "idle") {
     return <Typography.Text type="secondary">选择步骤后查看修复周期历史。</Typography.Text>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Environment, EnvironmentVersion } from "../../src/lib/api";
+import type { EnvironmentResponse, EnvironmentVersionResponse } from "@agentflow/api";
 import {
   buildStatusLabel,
   environmentSelectOptions,
@@ -15,7 +15,7 @@ import { printArtifactDir } from "../internal/artifacts";
 printArtifactDir();
 
 /** 一份环境版本样本 */
-function version(overrides: Partial<EnvironmentVersion> = {}): EnvironmentVersion {
+function version(overrides: Partial<EnvironmentVersionResponse> = {}): EnvironmentVersionResponse {
   return {
     build_status: "succeeded",
     created_at: "2026-10-26T08:00:00Z",
@@ -28,7 +28,7 @@ function version(overrides: Partial<EnvironmentVersion> = {}): EnvironmentVersio
 }
 
 /** 一份环境样本 */
-function environment(overrides: Partial<Environment> = {}): Environment {
+function environment(overrides: Partial<EnvironmentResponse> = {}): EnvironmentResponse {
   return {
     latest_version: "v0001",
     name: "go",

@@ -2,12 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
-  deleteRequirement,
-  REQUIREMENTS_PATH,
-  requirementPath,
-  type ConfirmedTask,
   type DeleteRequirementResponse,
-} from "../../src/lib/api";
+  type RequirementTaskResponse,
+} from "@agentflow/api";
+
+import { api } from "../../src/lib/api-client";
 import {
   describeRequirementActionError,
   describeRequirementDeletionAvailability,
@@ -31,7 +30,7 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 /** 构造一个任务记录 */
-function sampleTask(overrides: Partial<ConfirmedTask> = {}): ConfirmedTask {
+function sampleTask(overrides: Partial<RequirementTaskResponse> = {}): RequirementTaskResponse {
   return {
     acceptance_criteria: ["可以独立验收"],
     base_ref: "main",
@@ -64,11 +63,10 @@ describe("需求删除接口", () => {
     const fetchMock = vi.fn(async () => jsonResponse(deletedResponse()));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await deleteRequirement("req-1");
+    const { data } = await api.requirement.delete({ requirementID: "req-1" });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`${REQUIREMENTS_PATH}/req-1`);
-    expect(url).toBe(requirementPath("req-1"));
+    expect(url).toBe("/api/v1/requirements/req-1");
     expect(init.method).toBe("DELETE");
     expect(init.body).toBeUndefined();
     expect(data).toEqual(deletedResponse());
@@ -79,7 +77,7 @@ describe("需求删除接口", () => {
       "fetch",
       vi.fn(async () => jsonResponse({ ...deletedResponse(), deleted_task_count: 7 })),
     );
-    const { data } = await deleteRequirement("req-1");
+    const { data } = await api.requirement.delete({ requirementID: "req-1" });
     expect(data.deleted_task_count).toBe(7);
   });
 
@@ -93,7 +91,9 @@ describe("需求删除接口", () => {
         ),
       ),
     );
-    await expect(deleteRequirement("req-1")).rejects.toBeInstanceOf(ApiError);
+    await expect(api.requirement.delete({ requirementID: "req-1" })).rejects.toBeInstanceOf(
+      ApiError,
+    );
   });
 });
 

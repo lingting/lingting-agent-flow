@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, type Environment, type EnvironmentVersion, type Host } from "@/lib/api";
+import {
+  ApiError,
+  type EnvironmentResponse,
+  type EnvironmentVersionResponse,
+  type HostResponse,
+} from "@agentflow/api";
 import { printArtifactDir } from "../internal/artifacts";
 import {
   buildStatusMeta,
@@ -20,7 +25,7 @@ import {
 printArtifactDir();
 
 /** 构造一个执行节点 */
-function host(overrides: Partial<Host> = {}): Host {
+function host(overrides: Partial<HostResponse> = {}): HostResponse {
   return {
     auth_method: "private_key",
     created_at: "2026-10-26T08:00:00Z",
@@ -39,11 +44,11 @@ function host(overrides: Partial<Host> = {}): Host {
     validation_status: "normal",
     workspace_root: "/home/dev/agentflow",
     ...overrides,
-  } as Host;
+  } as HostResponse;
 }
 
 /** 构造一个环境版本 */
-function version(overrides: Partial<EnvironmentVersion> = {}): EnvironmentVersion {
+function version(overrides: Partial<EnvironmentVersionResponse> = {}): EnvironmentVersionResponse {
   return {
     build_status: "succeeded",
     created_at: "2026-10-26T08:00:00Z",
@@ -56,7 +61,7 @@ function version(overrides: Partial<EnvironmentVersion> = {}): EnvironmentVersio
 }
 
 /** 构造一个环境 */
-function environment(overrides: Partial<Environment> = {}): Environment {
+function environment(overrides: Partial<EnvironmentResponse> = {}): EnvironmentResponse {
   return {
     current_version: "v0001",
     latest_version: "v0001",

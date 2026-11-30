@@ -2,7 +2,9 @@ import { Alert, Form, Input, Modal, Select } from "antd";
 import { Button } from "lingting-react-ui";
 import { useEffect, useMemo, useState } from "react";
 
-import { ApiError, createProject, updateProject, type Project } from "@/lib/api";
+import { ApiError, type ProjectResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import {
   isDefaultHostMissing,
   toCreateProjectRequest,
@@ -26,9 +28,9 @@ function describeError(error: unknown): string {
 export type ProjectFormModalProps = {
   open: boolean;
   /** 编辑时传入真实项目记录；为空表示新增 */
-  project?: Project;
+  project?: ProjectResponse;
   onCancel: () => void;
-  onSaved: (project: Project) => void;
+  onSaved: (project: ProjectResponse) => void;
   /**
    * 执行节点查询状态。
    *
@@ -105,8 +107,8 @@ export function ProjectFormModal({
     setSubmitting(true);
     try {
       const saved = project
-        ? await updateProject(project.id, toUpdateProjectRequest(values))
-        : await createProject(toCreateProjectRequest(values));
+        ? await api.project.update({ body: toUpdateProjectRequest(values), projectID: project.id })
+        : await api.project.create({ body: toCreateProjectRequest(values) });
       onSaved(saved.data);
     } catch (cause) {
       setError(describeError(cause));

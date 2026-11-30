@@ -4,7 +4,9 @@ import { Alert, Flex, Space, Typography } from "antd";
 import { Button, type ExTableColumn, ExTable, LinkButton } from "lingting-react-ui";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { ApiError, deleteProject, fetchProjects, type Project } from "@/lib/api";
+import { ApiError, type ProjectResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { ProjectExecutionPanel } from "@/pages/projects/ProjectExecutionPanel";
 import { ProjectFormModal } from "@/pages/projects/ProjectFormModal";
 import {
@@ -46,9 +48,9 @@ function formatTime(value?: string): string {
 export function ProjectsPage() {
   const actionRef = useRef<ActionType>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<Project>();
+  const [editing, setEditing] = useState<ProjectResponse>();
   // 正在查看执行状态的项目：执行面板读取服务端真实状态，不做本地推断。
-  const [executing, setExecuting] = useState<Project>();
+  const [executing, setExecuting] = useState<ProjectResponse>();
   const [loadError, setLoadError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   // 执行节点只查询一次：列表用它把节点标识显示成真实名称，表单用它作为可选项来源。
@@ -61,10 +63,10 @@ export function ProjectsPage() {
   }, []);
 
   const handleDelete = useCallback(
-    async (project: Project) => {
+    async (project: ProjectResponse) => {
       setActionError(undefined);
       try {
-        await deleteProject(project.id);
+        await api.project.delete({ projectID: project.id });
         reload();
       } catch (cause) {
         setActionError(describeError(cause));
@@ -73,7 +75,7 @@ export function ProjectsPage() {
     [reload],
   );
 
-  const columns = useMemo<ExTableColumn<Project & Record<string, unknown>>[]>(
+  const columns = useMemo<ExTableColumn<ProjectResponse & Record<string, unknown>>[]>(
     () => [
       {
         dataIndex: "name",
@@ -186,7 +188,7 @@ export function ProjectsPage() {
   const request = useCallback(async () => {
     setLoadError(undefined);
     try {
-      const { data } = await fetchProjects();
+      const { data } = await api.project.list();
       return { records: data.records, total: data.total };
     } catch (cause) {
       setLoadError(describeError(cause));
@@ -209,7 +211,7 @@ export function ProjectsPage() {
         <Alert closable description={actionError} showIcon title="操作失败" type="error" />
       )}
 
-      <ExTable<Project & Record<string, unknown>>
+      <ExTable<ProjectResponse & Record<string, unknown>>
         actionRef={actionRef}
         columns={columns}
         locale={{

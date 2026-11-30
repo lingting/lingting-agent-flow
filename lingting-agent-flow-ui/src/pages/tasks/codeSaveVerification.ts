@@ -12,11 +12,11 @@
  *   4. `safe_to_retry` 是服务端判定字段，不能被读成"页面可以自动重试"。
  */
 import type {
-  CodeSaveDecision,
-  CodeSaveObservation,
-  CodeSaveRecordView,
+  CodeSaveDecisionResponse,
+  CodeSaveObservationResponse,
+  CodeSaveRecordResponse,
   CodeSaveVerifyResponse,
-} from "@/lib/api";
+} from "@agentflow/api";
 import {
   commitStatusMeta,
   mergeStatusMeta,
@@ -53,7 +53,7 @@ export const DECISION_SUMMARY_MISSING = "服务端未提供判定说明";
  * `read_failed=true` 时其余字段一律不可信，因此读取失败那一行必须明确说明这一点；
  * 缺失的 commit 字段只展示中性占位符，绝不被改写成"未发生变化"。
  */
-export function observationRows(observation: CodeSaveObservation): ObservationRow[] {
+export function observationRows(observation: CodeSaveObservationResponse): ObservationRow[] {
   const rows: ObservationRow[] = [
     {
       key: "read_failed",
@@ -156,7 +156,7 @@ export type DecisionView = {
 };
 
 /** 把 `decision` 展开为可逐项展示的判定事实 */
-export function decisionView(decision: CodeSaveDecision): DecisionView {
+export function decisionView(decision: CodeSaveDecisionResponse): DecisionView {
   const summary = decision.summary?.trim();
   return {
     safeToRetry: safeToRetryView(decision.safe_to_retry),
@@ -220,8 +220,8 @@ export type RecordComparisonRow = {
  * 其他记录，也不把字段缺失解释成"状态被清除"。
  */
 export function compareRecordSnapshots(
-  before: CodeSaveRecordView,
-  updated: CodeSaveRecordView,
+  before: CodeSaveRecordResponse,
+  updated: CodeSaveRecordResponse,
 ): RecordComparisonRow[] {
   const rows: Array<{ key: string; label: string; before: string; after: string }> = [
     {

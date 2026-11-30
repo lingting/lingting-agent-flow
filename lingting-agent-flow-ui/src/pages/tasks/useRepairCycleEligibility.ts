@@ -17,7 +17,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { fetchStepRepairCycleEligibility, type RepairCycleEligibilityResponse } from "@/lib/api";
+import type { RepairCycleEligibilityResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import {
   acceptResponse,
   beginRequest,
@@ -109,7 +111,8 @@ export function useRepairCycleEligibility(
 
     const ticket = beginRequest(gateRef.current, owner);
     const controller = new AbortController();
-    fetchStepRepairCycleEligibility(taskID, stepID, { signal: controller.signal })
+    api.stepWorkflow
+      .repairCycleEligibility({ stepID, taskID }, { signal: controller.signal })
       .then(({ data }) => {
         if (
           !acceptResponse(

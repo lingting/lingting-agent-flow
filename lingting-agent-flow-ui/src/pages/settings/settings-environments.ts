@@ -5,14 +5,27 @@
  * 前端不从版本号、`image_ref`、构建时间或节点名称推断任何结论。这里只补充中文标签、
  * 展示顺序与"是否允许发起写操作"的提示，不改变服务端语义。
  */
-import type {
-  BuildStatus,
-  Environment,
-  EnvironmentType,
-  EnvironmentVersion,
-  Host,
-} from "@/lib/api";
-import { ApiError } from "@/lib/api";
+import {
+  ApiError,
+  type EnvironmentResponse,
+  type EnvironmentVersionResponse,
+  type HostResponse,
+} from "@agentflow/api";
+
+/**
+ * 环境类型的已知取值，与 Go 端 `domain.EnvironmentType` 一致。
+ *
+ * SDK 把服务端枚举映射成 `string`（未知取值必须原样展示），因此这里只声明要展示的
+ * 取值集合，用于驱动标签表的完整性检查。
+ */
+export type EnvironmentType = "base" | "language";
+
+/**
+ * 环境版本构建状态的已知取值，与 Go 端 `domain.BuildStatus` 一致。
+ *
+ * `uncertain` 表达"结果无法确认"，既不是成功也不是确定失败。
+ */
+export type BuildStatus = "pending" | "building" | "succeeded" | "failed" | "uncertain";
 
 /** 环境类型的中文标签，取值与 Go 端 `domain.EnvironmentType` 一致 */
 const ENVIRONMENT_TYPE_LABEL: Record<EnvironmentType, string> = {
@@ -20,9 +33,19 @@ const ENVIRONMENT_TYPE_LABEL: Record<EnvironmentType, string> = {
   language: "语言环境",
 };
 
+/** 判断环境类型是否为前端已知取值 */
+function isEnvironmentType(value: string): value is EnvironmentType {
+  return Object.hasOwn(ENVIRONMENT_TYPE_LABEL, value);
+}
+
+/** 判断构建状态是否为前端已知取值 */
+function isBuildStatus(value: string): value is BuildStatus {
+  return Object.hasOwn(BUILD_STATUS_META, value);
+}
+
 /** 读取环境类型标签；未知取值原样展示 */
 export function environmentTypeLabel(type: string): string {
-  return ENVIRONMENT_TYPE_LABEL[type as EnvironmentType] ?? type;
+  return isEnvironmentType(type) ? ENVIRONMENT_TYPE_LABEL[type] : type;
 }
 
 /**
@@ -72,17 +95,14 @@ export const BUILD_STATUS_META: Record<BuildStatus, BuildStatusMeta> = {
 
 /** 读取构建状态元数据；未知取值按"不可用且非在途"展示，不猜测成成功 */
 export function buildStatusMeta(status: string): BuildStatusMeta {
-  return (
-    BUILD_STATUS_META[status as BuildStatus] ?? {
-      color: "default",
-      inFlight: false,
-      label: String(status),
-    }
-  );
+  if (!isBuildStatus(status)) {
+    return { color: "default", inFlight: false, label: status };
+  }
+  return BUILD_STATUS_META[status];
 }
 
 /** 是否允许再次触发构建：在途构建与已成功版本都不需要重复提交 */
-export function canSubmitBuild(version?: EnvironmentVersion): boolean {
+export function canSubmitBuild(version?: EnvironmentVersionResponse): boolean {
   if (!version) return false;
   const meta = buildStatusMeta(version.build_status);
   if (meta.inFlight) return false;
@@ -90,7 +110,7 @@ export function canSubmitBuild(version?: EnvironmentVersion): boolean {
 }
 
 /** 环境展示名称：基础环境没有语言名称，统一显示为 base */
-export function environmentLabel(environment: Pick<Environment, "type" | "name">): string {
+export function environmentLabel(environment: Pick<EnvironmentResponse, "type" | "name">): string {
   if (environment.type === "base") return "base";
   return environment.name;
 }
@@ -106,7 +126,7 @@ export type EnvironmentVersionStats = {
 };
 
 /** 计算环境版本统计 */
-export function environmentVersionStats(environment: Environment): EnvironmentVersionStats {
+export function environmentVersionStats(environment: EnvironmentResponse): EnvironmentVersionStats {
   let usable = 0;
   let problematic = 0;
   for (const version of environment.versions) {
@@ -124,7 +144,9 @@ export function environmentVersionStats(environment: Environment): EnvironmentVe
  * 最新创建的版本排在最前，便于判断"当前可用版本"与"最新版本"的差异；排序只影响展示，
  * 不改变任何可用性判定。
  */
-export function sortVersionsNewestFirst(versions: EnvironmentVersion[]): EnvironmentVersion[] {
+export function sortVersionsNewestFirst(
+  versions: EnvironmentVersionResponse[],
+): EnvironmentVersionResponse[] {
   return [...versions].sort((left, right) => right.number - left.number);
 }
 
@@ -134,13 +156,13 @@ export function sortVersionsNewestFirst(versions: EnvironmentVersion[]): Environ
  * 只信任服务端计算的 `usable_for_remote_task`：它由后端按与真实远程操作相同的准入
  * 规则计算。前端禁用按钮只是提示，真正的拒绝发生在服务端。
  */
-export function canManageEnvironments(host?: Host): boolean {
+export function canManageEnvironments(host?: HostResponse): boolean {
   if (!host) return false;
   return host.usable_for_remote_task === true;
 }
 
 /** 解释为什么该节点不能发起环境写操作；可用时返回 undefined */
-export function environmentWriteBlockedReason(host?: Host): string | undefined {
+export function environmentWriteBlockedReason(host?: HostResponse): string | undefined {
   if (!host) return "尚未选择执行节点";
   if (canManageEnvironments(host)) return undefined;
   if (host.validation_status === "checking") {
@@ -162,7 +184,7 @@ export type HostSelectOption = {
 };
 
 /** 构造执行节点下拉选项；不可用节点仍然展示并给出原因 */
-export function hostSelectOptions(hosts: Host[]): HostSelectOption[] {
+export function hostSelectOptions(hosts: HostResponse[]): HostSelectOption[] {
   return hosts.map((host) => {
     const reason = environmentWriteBlockedReason(host);
     const state = host.usable_for_remote_task ? "可用于环境操作" : "不可用于环境操作";
@@ -197,8 +219,8 @@ export const ENVIRONMENT_BUILD_IN_PROGRESS_CODE = "environment_build_in_progress
 
 /** 构建状态查询的结论 */
 export type BuildStatusOutcome =
-  | { kind: "running"; version: EnvironmentVersion }
-  | { kind: "succeeded"; version: EnvironmentVersion }
+  | { kind: "running"; version: EnvironmentVersionResponse }
+  | { kind: "succeeded"; version: EnvironmentVersionResponse }
   | { kind: "failed"; message: string }
   | { kind: "uncertain"; message: string };
 
@@ -209,7 +231,7 @@ export type BuildStatusOutcome =
  * 压缩成"失败"——`error` 结论由调用方原样展示服务端说明。
  */
 export function resolveBuildStatusOutcome(
-  result: { version: EnvironmentVersion; in_progress: boolean } | undefined,
+  result: { version: EnvironmentVersionResponse; in_progress: boolean } | undefined,
   error: unknown,
 ): BuildStatusOutcome | { kind: "error"; message: string } {
   if (error) {

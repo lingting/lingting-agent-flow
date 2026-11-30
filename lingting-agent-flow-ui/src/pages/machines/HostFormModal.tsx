@@ -3,12 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   ApiError,
-  createHost,
-  updateHost,
   type CreateHostRequest,
-  type Host,
+  type HostResponse,
   type UpdateHostRequest,
-} from "@/lib/api";
+} from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 表单字段：与接口请求体保持一致 */
 type HostFormValues = {
@@ -31,34 +31,38 @@ const DEFAULT_PORT = 22;
  * 认证方式固定为无口令私钥，因此请求体不再包含 auth_method。
  */
 export function toCreateHostRequest(values: HostFormValues): CreateHostRequest {
-  const request: CreateHostRequest = {
+  // 请求体字段在 Go 端都是非指针类型：省略与传零值等价，因此显式给出空字符串，
+  // 不再靠删除 `undefined` 字段让服务端解码成零值。`id` 留空表示由服务端生成标识。
+  return {
+    auth_method: "private_key",
     default: values.default ?? false,
     host: values.host.trim(),
-    name: values.name?.trim() || undefined,
+    id: "",
+    name: values.name?.trim() ?? "",
     port: values.port,
     private_key_path: values.private_key_path.trim(),
     username: values.username.trim(),
-    workspace_root: values.workspace_root?.trim() || undefined,
+    workspace_root: values.workspace_root?.trim() ?? "",
   };
-  for (const key of Object.keys(request) as (keyof CreateHostRequest)[]) {
-    if (request[key] === undefined) {
-      delete request[key];
-    }
-  }
-  return request;
 }
 
-/** 把表单值转换为修改请求体，只保留允许修改的字段 */
+/**
+ * 把表单值转换为修改请求体，只保留允许修改的字段。
+ *
+ * Go 端字段是指针：`null` 表示"不修改该项"。空名称与空工作目录沿用既有语义——
+ * 不提交修改，而不是把已保存的值清成空字符串。
+ */
 export function toUpdateHostRequest(values: HostFormValues): UpdateHostRequest {
   return {
+    auth_method: null,
     default: values.default ?? false,
     enabled: values.enabled ?? true,
     host: values.host.trim(),
-    name: values.name?.trim() || undefined,
+    name: values.name?.trim() || null,
     port: values.port,
     private_key_path: values.private_key_path.trim(),
     username: values.username.trim(),
-    workspace_root: values.workspace_root?.trim() || undefined,
+    workspace_root: values.workspace_root?.trim() || null,
   };
 }
 
@@ -80,9 +84,9 @@ export function HostFormModal({
   open,
 }: {
   /** 为空表示新增 */
-  host?: Host;
+  host?: HostResponse;
   onCancel: () => void;
-  onSaved: (host: Host) => void;
+  onSaved: (host: HostResponse) => void;
   open: boolean;
 }) {
   const [form] = Form.useForm<HostFormValues>();
@@ -121,8 +125,8 @@ export function HostFormModal({
     setError(undefined);
     try {
       const { data } = host
-        ? await updateHost(host.id, toUpdateHostRequest(values))
-        : await createHost(toCreateHostRequest(values));
+        ? await api.host.update({ hostID: host.id, body: toUpdateHostRequest(values) })
+        : await api.host.create({ body: toCreateHostRequest(values) });
       onSaved(data);
     } catch (cause) {
       setError(describeError(cause));

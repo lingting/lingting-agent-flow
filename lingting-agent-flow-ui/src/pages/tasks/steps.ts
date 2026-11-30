@@ -8,22 +8,53 @@
 import type { DictItem } from "lingting-react-ui";
 
 import type {
-  Attempt,
-  AttemptStatus,
+  AttemptResponse,
   ExecuteAndValidateStepResponse,
   ExecuteStepResponse,
   ExecuteStepsResponse,
   InitializeCodeResponse,
   OpenRepairCycleResponse,
   PlanResponse,
-  Step,
-  StepExecutionOutcome,
-  StepStatus,
-  Task,
+  StepResponse,
+  TaskResponse,
   ValidateAttemptResponse,
-  ValidationCheckResult,
-  VerificationVerdict,
-} from "@/lib/api";
+  ValidateCheckResultResponse,
+} from "@agentflow/api";
+
+/** 步骤状态的已知取值，与 Go 端 `domain.StepStatus` 一致 */
+export type StepStatus =
+  | "pending"
+  | "running"
+  | "developing"
+  | "verifying"
+  | "completed"
+  | "failed"
+  | "retry_wait"
+  | "skipped"
+  | "cancelled"
+  | "recovery_required";
+
+/** 执行尝试状态的已知取值，与 Go 端 `domain.AttemptStatus` 一致 */
+export type AttemptStatus =
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted"
+  | "timed_out"
+  | "unknown"
+  | "recovery_required";
+
+/** 单步骤执行结论的已知取值，与 Go 端 `domain.StepExecutionOutcome` 一致 */
+export type StepExecutionOutcome =
+  | "completed"
+  | "failed"
+  | "timed_out"
+  | "cancelled"
+  | "interrupted";
+
+/** 验证结论的已知取值，与 Go 端 `domain.VerificationVerdict` 一致 */
+export type VerificationVerdict = "passed" | "failed" | "inconclusive";
 import { taskStatusLabel } from "@/pages/tasks/status";
 
 /** 一次操作的展示结论 */
@@ -86,9 +117,10 @@ export const STEP_STATUS_DICT: DictItem<string>[] = Object.entries(STEP_STATUS_M
 
 /** 读取步骤状态元数据；未知状态原样展示，不猜测语义 */
 export function stepStatusMeta(status: string): StepStatusMeta {
-  return (
-    STEP_STATUS_META[status as StepStatus] ?? { active: false, color: "default", label: status }
-  );
+  if (!isKnownStepStatus(status)) {
+    return { active: false, color: "default", label: status };
+  }
+  return STEP_STATUS_META[status];
 }
 
 /** 步骤类型中文标签，取值来自 Go 端 `domain.StepType` */
@@ -133,7 +165,10 @@ export const ATTEMPT_STATUS_META: Record<AttemptStatus, AttemptStatusMeta> = {
 
 /** 读取尝试状态元数据；未知状态原样展示 */
 export function attemptStatusMeta(status: string): AttemptStatusMeta {
-  return ATTEMPT_STATUS_META[status as AttemptStatus] ?? { color: "default", label: status };
+  if (!Object.hasOwn(ATTEMPT_STATUS_META, status)) {
+    return { color: "default", label: status };
+  }
+  return ATTEMPT_STATUS_META[status as AttemptStatus];
 }
 
 /**
@@ -202,7 +237,7 @@ export function attemptFailureStageLabel(stage?: string): string | undefined {
  * 只读取接口返回的真实字段：布尔值为 `true` 时才产生标记，`false` 不产生任何警告；
  * `error_class` / `failure_stage` 缺省时不出现在结果里，也就不会被页面渲染。
  */
-export function attemptFailureFacts(attempt: Attempt): AttemptFailureFacts {
+export function attemptFailureFacts(attempt: AttemptResponse): AttemptFailureFacts {
   const errorClass = attempt.error_class?.trim();
   const failureStage = attempt.failure_stage?.trim();
   const facts: AttemptFailureFacts = {
@@ -303,10 +338,16 @@ export const EXECUTION_OUTCOME_LABEL: Record<StepExecutionOutcome, string> = {
   interrupted: "已中断",
 };
 
+/** 判断执行结论是否为前端已知取值 */
+function isKnownExecutionOutcome(outcome: string): outcome is StepExecutionOutcome {
+  return Object.hasOwn(EXECUTION_OUTCOME_LABEL, outcome);
+}
+
 /** 读取执行结论标签；未知取值原样展示 */
 export function executionOutcomeLabel(outcome?: string): string {
   if (!outcome) return "—";
-  return EXECUTION_OUTCOME_LABEL[outcome as StepExecutionOutcome] ?? outcome;
+  if (!isKnownExecutionOutcome(outcome)) return outcome;
+  return EXECUTION_OUTCOME_LABEL[outcome];
 }
 
 /**
@@ -405,10 +446,16 @@ export const VERDICT_META: Record<VerificationVerdict, VerdictMeta> = {
   inconclusive: { color: "warning", label: "无法判定" },
 };
 
+/** 判断验证结论是否为前端已知取值 */
+function isKnownVerdict(verdict: string): verdict is VerificationVerdict {
+  return Object.hasOwn(VERDICT_META, verdict);
+}
+
 /** 读取验证结论元数据；未知取值原样展示，不猜测为通过 */
 export function verdictMeta(verdict?: string): VerdictMeta {
   if (!verdict) return { color: "default", label: "—" };
-  return VERDICT_META[verdict as VerificationVerdict] ?? { color: "default", label: verdict };
+  if (!isKnownVerdict(verdict)) return { color: "default", label: verdict };
+  return VERDICT_META[verdict];
 }
 
 /**
@@ -418,7 +465,7 @@ export function verdictMeta(verdict?: string): VerdictMeta {
  */
 export function validationVerdictLabel(verdict?: string): string {
   if (!verdict) return "服务端未提供";
-  return VERDICT_META[verdict as VerificationVerdict]?.label ?? verdict;
+  return isKnownVerdict(verdict) ? VERDICT_META[verdict].label : verdict;
 }
 
 /**
@@ -454,7 +501,7 @@ export function checkStatusLabel(status?: string): string {
  * 状态、退出码、超时、取消、结果是否可信与输出摘要是各自独立的事实：任一项都不能由
  * 其他项推导，`certain=false` 更不能被当作代码问题。
  */
-function describeCheckFact(check: ValidationCheckResult): string {
+function describeCheckFact(check: ValidateCheckResultResponse): string {
   const name = check.check_name || check.check_id;
   const facts = [
     `检查「${name}」（${check.required ? "必需" : "可选"}）`,
@@ -505,7 +552,7 @@ export function repairDecisionLabel(decision?: string): string {
  * `developing`、`retrying`、`paused`、`recovery_required`。`queued` 必须先完成环境
  * 准备与计划，`cancelling` 与已结束状态一律不允许。
  */
-export function taskAllowsStepExecution(task: Task): boolean {
+export function taskAllowsStepExecution(task: TaskResponse): boolean {
   if (task.cancel_requested) return false;
   switch (task.status) {
     case "preparing":
@@ -528,7 +575,7 @@ export function taskAllowsStepExecution(task: Task): boolean {
  * 服务端还会额外要求任务已有受管理容器、已配置规划角色且没有任何步骤，这些条件
  * 前端拿不到，因此这里只做状态层提示。
  */
-export function taskAllowsPlanning(task: Task): boolean {
+export function taskAllowsPlanning(task: TaskResponse): boolean {
   if (task.cancel_requested) return false;
   switch (task.status) {
     case "queued":
@@ -543,7 +590,7 @@ export function taskAllowsPlanning(task: Task): boolean {
 }
 
 /** 步骤状态是否允许开始一次新的执行，与服务端 `StepStatus.CanStartExecution` 一致 */
-export function stepAllowsExecution(step: Step): boolean {
+export function stepAllowsExecution(step: StepResponse): boolean {
   switch (step.status) {
     case "pending":
     case "retry_wait":
@@ -569,7 +616,7 @@ function blockedAction(reason: string): ActionEligibility {
  * 只表达 `taskAllowsStepExecution` 已检查的条件：取消请求与任务状态。服务端的容器、
  * 执行节点预检与步骤归属校验前端拿不到，不在这里编造。
  */
-function describeStepTaskGate(task: Task): ActionEligibility {
+function describeStepTaskGate(task: TaskResponse): ActionEligibility {
   if (taskAllowsStepExecution(task)) return ACTION_ALLOWED;
   if (task.cancel_requested) {
     return blockedAction("任务已请求取消：取消请求尚未结束，此时不能推进任何步骤。");
@@ -586,7 +633,7 @@ function describeStepTaskGate(task: Task): ActionEligibility {
  * 判定条件与原来的 `canExecuteStep` 逐条一致，顺序也一致：任务状态 → 步骤状态 →
  * 步骤占用 → 步骤类型。原因只描述这四项前端确实检查过的事实。
  */
-export function describeStepExecution(task: Task, step: Step): ActionEligibility {
+export function describeStepExecution(task: TaskResponse, step: StepResponse): ActionEligibility {
   const taskGate = describeStepTaskGate(task);
   if (!taskGate.allowed) return taskGate;
   if (!stepAllowsExecution(step)) {
@@ -608,7 +655,7 @@ export function describeStepExecution(task: Task, step: Step): ActionEligibility
 }
 
 /** 步骤是否可被单步骤执行入口启动，条件与 `describeStepExecution` 完全一致 */
-export function canExecuteStep(task: Task, step: Step): boolean {
+export function canExecuteStep(task: TaskResponse, step: StepResponse): boolean {
   return describeStepExecution(task, step).allowed;
 }
 
@@ -621,12 +668,15 @@ export function canExecuteStep(task: Task, step: Step): boolean {
  *
  * 前端可见的前置条件与单步骤执行完全相同，因此原因直接复用同一份判定，避免两处漂移。
  */
-export function describeExecuteAndValidate(task: Task, step: Step): ActionEligibility {
+export function describeExecuteAndValidate(
+  task: TaskResponse,
+  step: StepResponse,
+): ActionEligibility {
   return describeStepExecution(task, step);
 }
 
 /** 步骤是否可发起开发—验证闭环，条件与 `describeExecuteAndValidate` 完全一致 */
-export function canExecuteAndValidate(task: Task, step: Step): boolean {
+export function canExecuteAndValidate(task: TaskResponse, step: StepResponse): boolean {
   return describeExecuteAndValidate(task, step).allowed;
 }
 
@@ -637,7 +687,7 @@ export function canExecuteAndValidate(task: Task, step: Step): boolean {
 // 这里刻意不再保留"前端粗判"版本：同时存在两套判定会让同一个按钮出现两种结论。
 
 /** 是否可以顺序执行：任务允许推进步骤，且存在未结束的步骤 */
-export function canRunSteps(task: Task, steps: Step[]): boolean {
+export function canRunSteps(task: TaskResponse, steps: StepResponse[]): boolean {
   if (!taskAllowsStepExecution(task)) return false;
   return steps.some((step) => step.status !== "completed" && step.status !== "skipped");
 }
@@ -647,13 +697,13 @@ export function canRunSteps(task: Task, steps: Step[]): boolean {
  *
  * 服务端拒绝覆盖已有计划（计划是执行依据），因此有步骤时不再显示该入口。
  */
-export function canGeneratePlan(task: Task, steps: Step[]): boolean {
+export function canGeneratePlan(task: TaskResponse, steps: StepResponse[]): boolean {
   if (!taskAllowsPlanning(task)) return false;
   return steps.length === 0;
 }
 
 /** 尝试状态是否允许验证，与服务端 `domain.CanValidateAttempt` 一致 */
-export function attemptAllowsValidation(attempt: Attempt): boolean {
+export function attemptAllowsValidation(attempt: AttemptResponse): boolean {
   switch (attempt.status) {
     case "completed":
     case "failed":
@@ -671,7 +721,7 @@ export function attemptAllowsValidation(attempt: Attempt): boolean {
  *
  * `queued` 尚未准备环境，`cancelling` 与已结束状态一律拒绝。
  */
-export function taskAllowsValidation(task: Task): boolean {
+export function taskAllowsValidation(task: TaskResponse): boolean {
   if (task.cancel_requested) return false;
   switch (task.status) {
     case "developing":
@@ -686,7 +736,7 @@ export function taskAllowsValidation(task: Task): boolean {
 }
 
 /** 尝试是否可发起确定性验证 */
-export function canValidateAttempt(task: Task, attempt?: Attempt): boolean {
+export function canValidateAttempt(task: TaskResponse, attempt?: AttemptResponse): boolean {
   if (!attempt) return false;
   if (!taskAllowsValidation(task)) return false;
   return attemptAllowsValidation(attempt);
@@ -699,7 +749,7 @@ export function canValidateAttempt(task: Task, attempt?: Attempt): boolean {
  * `running` / `failed` / `interrupted` / `recovery_required`。服务端还会校验容器
  * 归属与工作区就绪状态。
  */
-export function canInitializeAttempt(task: Task, attempt?: Attempt): boolean {
+export function canInitializeAttempt(task: TaskResponse, attempt?: AttemptResponse): boolean {
   if (!attempt) return false;
   if (task.cancel_requested) return false;
   switch (task.status) {

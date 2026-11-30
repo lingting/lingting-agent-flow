@@ -11,7 +11,7 @@
  *   4. 时间一律按本地时区格式化，缺失或非法时显示同一个中性占位符；
  *   5. 不根据任何历史记录推断当前任务或步骤状态。
  */
-import type { RepairCycle, TaskEvent } from "@/lib/api";
+import type { EventResponse, RepairCycleResponse } from "@agentflow/api";
 
 /** 历史展示统一使用的中性占位符 */
 export const HISTORY_PLACEHOLDER = "—";
@@ -82,7 +82,7 @@ export const EVENT_TYPE_LABEL: Record<string, string> = {
  * 其次用本地映射，最后原样返回 `event_type`——绝不返回"未知事件"这类会把不同
  * 类型压缩成同一文本的兜底。
  */
-export function eventTypeLabel(event: Pick<TaskEvent, "event_label" | "event_type">): string {
+export function eventTypeLabel(event: Pick<EventResponse, "event_label" | "event_type">): string {
   const fromServer = event.event_label?.trim();
   if (fromServer) return fromServer;
   const known = EVENT_TYPE_LABEL[event.event_type];
@@ -91,7 +91,7 @@ export function eventTypeLabel(event: Pick<TaskEvent, "event_label" | "event_typ
 }
 
 /** 判断事件类型是否属于当前版本定义的类型 */
-export function isKnownEventType(event: Pick<TaskEvent, "type_known">): boolean {
+export function isKnownEventType(event: Pick<EventResponse, "type_known">): boolean {
   return event.type_known;
 }
 
@@ -123,7 +123,7 @@ export function formatHistoryTime(value?: string): string {
  * 服务端已经只返回脱敏后的安全摘要，这里只负责"没有摘要时说什么"：显示中性
  * 占位符而不是空字符串，避免用户以为这一行渲染失败。
  */
-export function eventSummaryText(event: Pick<TaskEvent, "summary">): string {
+export function eventSummaryText(event: Pick<EventResponse, "summary">): string {
   const summary = event.summary?.trim();
   if (!summary) return EVENT_SUMMARY_PLACEHOLDER;
   return summary;
@@ -143,7 +143,7 @@ export type EventRefs = {
  * 属于整个任务"与"这个事件的归属字段丢了"无法区分。
  */
 export function eventRefs(
-  event: Pick<TaskEvent, "step_id" | "attempt_id" | "session_id">,
+  event: Pick<EventResponse, "step_id" | "attempt_id" | "session_id">,
 ): EventRefs {
   const refs: EventRefs = {};
   const step = event.step_id?.trim();
@@ -162,7 +162,7 @@ export function eventRefs(
  * 去重：分页期间若有新事件写入，偏移查询可能让同一条记录出现在相邻两页，
  * 去重让列表不出现重复行，也不打断服务端顺序。
  */
-export function mergeEventPages(existing: TaskEvent[], next: TaskEvent[]): TaskEvent[] {
+export function mergeEventPages(existing: EventResponse[], next: EventResponse[]): EventResponse[] {
   if (existing.length === 0) return next;
   if (next.length === 0) return existing;
   const seen = new Set(existing.map((event) => event.id));
@@ -184,7 +184,7 @@ export function mergeEventPages(existing: TaskEvent[], next: TaskEvent[]): TaskE
  *
  * 时间非法或缺失时退回按 `id` 比较，避免把不可解析的时间当作有效时刻。
  */
-function compareEvents(a: TaskEvent, b: TaskEvent): number {
+function compareEvents(a: EventResponse, b: EventResponse): number {
   const left = parseHistoryTime(a.created_at);
   const right = parseHistoryTime(b.created_at);
   if (left !== undefined && right !== undefined && left !== right) {
@@ -199,7 +199,10 @@ function compareEvents(a: TaskEvent, b: TaskEvent): number {
  * 去重口径是真实事件 `id`：同一事件可能因重连（游标重叠）或历史与实时两侧竞争而被
  * 收到多次，重复行会让用户以为发生了两次。返回新数组，不修改入参。
  */
-export function mergeLiveEvents(existing: TaskEvent[], incoming: TaskEvent[]): TaskEvent[] {
+export function mergeLiveEvents(
+  existing: EventResponse[],
+  incoming: EventResponse[],
+): EventResponse[] {
   if (incoming.length === 0) return existing;
   const seen = new Set(existing.map((event) => event.id));
   const merged = [...existing];
@@ -247,7 +250,10 @@ export type RepairCycleDisplay = {
  * 依据 `max_attempts` 或步骤状态推断周期是否结束、是否成功。
  */
 export function repairCycleDisplay(
-  cycle: Pick<RepairCycle, "sequence" | "opened_at" | "closed_at" | "opened_by" | "max_attempts">,
+  cycle: Pick<
+    RepairCycleResponse,
+    "sequence" | "opened_at" | "closed_at" | "opened_by" | "max_attempts"
+  >,
 ): RepairCycleDisplay {
   const closed = parseHistoryTime(cycle.closed_at);
   const openedBy = cycle.opened_by?.trim();

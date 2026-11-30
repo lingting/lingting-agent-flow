@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Task, TaskStatus } from "../../src/lib/api";
+import type { TaskResponse } from "@agentflow/api";
+
+import type { TaskStatus } from "../../src/pages/tasks/status";
 import {
   canCancelTask,
   canDeleteTask,
@@ -14,9 +16,10 @@ import { printArtifactDir } from "../internal/artifacts";
 printArtifactDir();
 
 /** 一份任务样本，仅用于判定操作可用性 */
-function task(overrides: Partial<Task> = {}): Task {
+function task(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
     cancel_requested: false,
+    closeout: "unconfirmed",
     created_at: "2025-01-01T00:00:00Z",
     description: "描述",
     id: "task-1",

@@ -8,12 +8,12 @@
  * - 错误分类保留"服务端拒绝"与"结果无法确认"的区别，不把网络中断显示成业务失败。
  */
 import type {
-  ConfirmedRequirement,
-  ConfirmedTask,
   ImplementationPlan,
-  PlanningRevision,
+  PlanningRevisionResponse,
   RequirementAnalysis,
-} from "@/lib/api";
+  RequirementResponse,
+  RequirementTaskResponse,
+} from "@agentflow/api";
 
 /** 已知的规划会话状态；与服务端 `domain.PlanningSessionStatus` 取值一一对应 */
 export type KnownPlanningSessionStatus =
@@ -286,19 +286,21 @@ export function sortPlanningMessages<T extends { sequence: number }>(messages: T
 }
 
 /** 按版本号升序排列 */
-export function sortPlanningRevisions(revisions: PlanningRevision[]): PlanningRevision[] {
+export function sortPlanningRevisions(
+  revisions: PlanningRevisionResponse[],
+): PlanningRevisionResponse[] {
   return [...revisions].sort((left, right) => left.revision_number - right.revision_number);
 }
 
 /** 最新一版；没有版本时返回 undefined */
 export function latestPlanningRevision(
-  revisions: PlanningRevision[],
-): PlanningRevision | undefined {
+  revisions: PlanningRevisionResponse[],
+): PlanningRevisionResponse | undefined {
   return sortPlanningRevisions(revisions).at(-1);
 }
 
 /** 版本展示标签 */
-export function planningRevisionLabel(revision: PlanningRevision): string {
+export function planningRevisionLabel(revision: PlanningRevisionResponse): string {
   return `第 ${revision.revision_number} 版`;
 }
 
@@ -311,7 +313,7 @@ export function planningRevisionLabel(revision: PlanningRevision): string {
  * - 否则保留用户的选择，历史版本始终可切换。
  */
 export function resolvePlanningRevisionSelection(input: {
-  revisions: PlanningRevision[];
+  revisions: PlanningRevisionResponse[];
   selectedID?: string;
   /** 上一次渲染时最新一版的标识，用于识别"新版本刚刚生成" */
   previousLatestID?: string;
@@ -610,7 +612,7 @@ export type PlanningConfirmSummary = {
  * `requirement_sequence` 的规则一致。
  */
 export function describePlanningConfirmSummary(
-  revision?: PlanningRevision | null,
+  revision?: PlanningRevisionResponse | null,
 ): PlanningConfirmSummary | undefined {
   if (!revision) return undefined;
   const rows = implementationPlanTaskRows(revision.implementation_plan);
@@ -785,7 +787,9 @@ export type ConfirmedTaskRow = {
 };
 
 /** 把正式任务整理成展示行：按 requirement_sequence 升序，缺失顺序的排在后面 */
-export function confirmedTaskRows(tasks: ReadonlyArray<ConfirmedTask>): ConfirmedTaskRow[] {
+export function confirmedTaskRows(
+  tasks: ReadonlyArray<RequirementTaskResponse>,
+): ConfirmedTaskRow[] {
   const sorted = [...tasks].sort((left, right) => {
     const leftOrder = left.requirement_sequence;
     const rightOrder = right.requirement_sequence;
@@ -810,9 +814,9 @@ export function confirmedTaskRows(tasks: ReadonlyArray<ConfirmedTask>): Confirme
  * 匹配；没有任何匹配时返回 undefined，页面如实说明"尚未读取到正式需求"，不补造结果。
  */
 export function findSessionRequirement(
-  requirements: ReadonlyArray<ConfirmedRequirement>,
+  requirements: ReadonlyArray<RequirementResponse>,
   sessionID?: string,
-): ConfirmedRequirement | undefined {
+): RequirementResponse | undefined {
   const trimmed = sessionID?.trim();
   if (!trimmed) return undefined;
   return requirements.find((requirement) => requirement.planning_session_id === trimmed);

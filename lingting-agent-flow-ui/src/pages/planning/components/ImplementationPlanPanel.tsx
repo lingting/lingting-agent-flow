@@ -7,7 +7,7 @@
 import { Flex, Typography } from "antd";
 import { type ExTableColumn, ExTable } from "lingting-react-ui";
 
-import type { ImplementationPlan } from "@/lib/api";
+import type { ImplementationPlan } from "@agentflow/api";
 import {
   implementationPlanTaskRows,
   planningTaskDependencyText,

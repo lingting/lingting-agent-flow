@@ -14,7 +14,7 @@
  *      绝不把 202 读成"任务已完成"；
  *   4. 未知状态值、缺省执行记录与缺省时间都原样保留或用中性文案说明，不补造业务结论。
  */
-import type { ResumeEligibilityResponse, WorkflowRun } from "@/lib/api";
+import type { ResumeEligibilityResponse, WorkflowRunResponse } from "@agentflow/api";
 
 /** 恢复操作被禁用且没有任何服务端资格快照时的固定说明 */
 export const RESUME_BLOCKED_WITHOUT_ELIGIBILITY =
@@ -194,7 +194,7 @@ export function resumeRunStatusLabel(status: string, dict: Record<string, string
  * 收尾闭环为准，因此文案里明确写出这一点。
  */
 export function describeResumeResult(
-  result: WorkflowRun,
+  result: WorkflowRunResponse,
   options: {
     /** 工作流状态字典：已知取值翻译为中文，未知取值原样展示 */
     statusLabels: Record<string, string>;

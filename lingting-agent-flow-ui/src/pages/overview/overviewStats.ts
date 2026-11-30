@@ -7,13 +7,9 @@
  * - 响应里多出来的未知状态原样追加，不丢弃、不改名成已知状态。
  */
 import type { StatCardItem, StatCardTone } from "@/components/stat-cards";
-import {
-  fetchOverviewHosts,
-  fetchOverviewProjects,
-  fetchOverviewRequirements,
-  fetchOverviewTasks,
-  type OverviewStatusCountsResponse,
-} from "@/lib/api";
+import type { OverviewStatusCountsResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { VALIDATION_STATUS_META } from "@/pages/machines/status";
 import { TASK_STATUS_META } from "@/pages/tasks/status";
 
@@ -98,13 +94,13 @@ function statusCountItems(
 
 /** 读取需求计数 */
 export async function loadRequirementStats(signal: AbortSignal): Promise<StatCardItem[]> {
-  const { data } = await fetchOverviewRequirements({ signal });
+  const { data } = await api.overview.requirements({ signal });
   return statusCountItems(data, REQUIREMENT_STATUS_DEFINITIONS);
 }
 
 /** 读取项目计数：总数与两项配置维度事实 */
 export async function loadProjectStats(signal: AbortSignal): Promise<StatCardItem[]> {
-  const { data } = await fetchOverviewProjects({ signal });
+  const { data } = await api.overview.projects({ signal });
   return [
     { key: "total", label: "项目总数", value: data.total },
     { key: "with_default_host", label: "已设置默认执行节点", value: data.with_default_host },
@@ -114,12 +110,12 @@ export async function loadProjectStats(signal: AbortSignal): Promise<StatCardIte
 
 /** 读取任务计数 */
 export async function loadTaskStats(signal: AbortSignal): Promise<StatCardItem[]> {
-  const { data } = await fetchOverviewTasks({ signal });
+  const { data } = await api.overview.tasks({ signal });
   return statusCountItems(data, TASK_STATUS_DEFINITIONS);
 }
 
 /** 读取机器（执行节点）计数 */
 export async function loadHostStats(signal: AbortSignal): Promise<StatCardItem[]> {
-  const { data } = await fetchOverviewHosts({ signal });
+  const { data } = await api.overview.hosts({ signal });
   return statusCountItems(data, HOST_STATUS_DEFINITIONS);
 }

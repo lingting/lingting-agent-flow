@@ -9,7 +9,7 @@
  *   `queued` 任务不需要为了删除先被伪装成 `cancelled`；
  * - 判定只用于按钮可用性说明，真正的准入由服务端在事务内重新核验，前端禁用不承担并发安全。
  */
-import { ApiError, type ConfirmedTask } from "@/lib/api";
+import { ApiError, type RequirementTaskResponse } from "@agentflow/api";
 
 /** 需求聚合删除允许的任务状态，与 `domain.RequirementDeletionTaskStatuses` 一致 */
 const DELETABLE_TASK_STATUSES = ["queued", "completed", "failed", "cancelled"];
@@ -58,7 +58,7 @@ export type RequirementDeletionAvailability = {
 };
 
 /** 返回当前需求下仍需停止的任务；`cancelling` 与已结束任务都不在其中 */
-export function stoppableTasks(tasks: ConfirmedTask[]): ConfirmedTask[] {
+export function stoppableTasks(tasks: RequirementTaskResponse[]): RequirementTaskResponse[] {
   return tasks.filter((task) => isTaskStoppable(task.status));
 }
 
@@ -69,7 +69,7 @@ export function stoppableTasks(tasks: ConfirmedTask[]): ConfirmedTask[] {
  * 方式不同，不能合并成同一句"有任务未结束"。
  */
 export function describeRequirementDeletionAvailability(
-  tasks: ConfirmedTask[],
+  tasks: RequirementTaskResponse[],
 ): RequirementDeletionAvailability {
   for (const task of tasks) {
     if (isTaskDeletableWithRequirement(task.status)) continue;
@@ -79,7 +79,7 @@ export function describeRequirementDeletionAvailability(
 }
 
 /** 描述单个任务为什么阻止删除 */
-function describeBlockingTask(task: ConfirmedTask): string {
+function describeBlockingTask(task: RequirementTaskResponse): string {
   const label = `任务 ${task.id}`;
   if (isTaskStopping(task.status)) {
     return `${label} 正在停止（cancelling），需要等待执行者确认真实收敛后才能删除需求。`;
@@ -94,7 +94,7 @@ function describeBlockingTask(task: ConfirmedTask): string {
 }
 
 /** 删除前的任务状态摘要：按需求内顺序列出序号、标识与真实状态 */
-export function describeRequirementTasksForDeletion(tasks: ConfirmedTask[]): string[] {
+export function describeRequirementTasksForDeletion(tasks: RequirementTaskResponse[]): string[] {
   return tasks.map((task, index) => {
     const order = task.requirement_sequence ?? index + 1;
     return `${order}. ${task.id}（${task.status}）`;

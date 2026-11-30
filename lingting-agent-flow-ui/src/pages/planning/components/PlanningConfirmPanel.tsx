@@ -10,7 +10,7 @@
 import { Alert, Button, Descriptions, Flex, Modal, Space, Table, Tag, Typography } from "antd";
 import { useState } from "react";
 
-import type { PlanningRevision } from "@/lib/api";
+import type { PlanningRevisionResponse } from "@agentflow/api";
 import type {
   PlanningAdoptedState,
   PlanningConfirmState,
@@ -100,7 +100,7 @@ export function PlanningConfirmPanel(props: {
   adopted: PlanningAdoptedState;
   confirmState: PlanningConfirmState;
   onConfirm: (revisionID: string) => void;
-  revision?: PlanningRevision;
+  revision?: PlanningRevisionResponse;
   /** 会话已确认：只读展示采纳结果，不再提供确认入口 */
   confirmed: boolean;
 }) {

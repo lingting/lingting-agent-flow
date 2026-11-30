@@ -1,16 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createProject,
-  deleteProject,
-  fetchProjects,
-  PROJECTS_PATH,
-  projectPath,
-  updateProject,
-  type Environment,
-  type Host,
-  type Project,
-} from "../../src/lib/api";
+import type { EnvironmentResponse, HostResponse, ProjectResponse } from "@agentflow/api";
+
+import { api } from "../../src/lib/api-client";
 import {
   describeProjectCaches,
   describeProjectDefaultHost,
@@ -46,11 +38,12 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 /** 一份项目样本，字段与 Go 端 `httpapi.ProjectResponse` 一致 */
-function sampleProject(overrides: Partial<Project> = {}): Project {
+function sampleProject(overrides: Partial<ProjectResponse> = {}): ProjectResponse {
   return {
     base_branch: "main",
     caches: ["go-mod"],
     created_at: "2026-10-28T02:00:00Z",
+    default_host_id: null,
     environment: "go",
     environment_version: "v0001",
     id: "demo-service",
@@ -63,7 +56,7 @@ function sampleProject(overrides: Partial<Project> = {}): Project {
 }
 
 /** 一份语言环境样本，字段与 Go 端 `httpapi.EnvironmentResponse` 一致 */
-function sampleEnvironment(overrides: Partial<Environment> = {}): Environment {
+function sampleEnvironment(overrides: Partial<EnvironmentResponse> = {}): EnvironmentResponse {
   return {
     current_version: "v0002",
     latest_version: "v0002",
@@ -78,7 +71,7 @@ function sampleEnvironment(overrides: Partial<Environment> = {}): Environment {
       },
     ],
     ...overrides,
-  } as Environment;
+  } as EnvironmentResponse;
 }
 
 afterEach(() => {
@@ -86,14 +79,14 @@ afterEach(() => {
 });
 
 describe("项目接口路径", () => {
-  it("集合路径挂在 /api/v1/projects 下", () => {
-    expect(PROJECTS_PATH).toBe("/api/v1/projects");
-  });
+  it("项目标识按段编码，空格不会被拼成无效路径", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(sampleProject()));
+    vi.stubGlobal("fetch", fetchMock);
 
-  it("单项目路径按段编码，空标识直接报错", () => {
-    expect(projectPath("demo-service")).toBe("/api/v1/projects/demo-service");
-    expect(projectPath("a b")).toBe("/api/v1/projects/a%20b");
-    expect(() => projectPath("  ")).toThrow("项目标识不能为空");
+    await api.project.detail({ projectID: "a b" });
+
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/v1/projects/a%20b");
   });
 });
 
@@ -101,7 +94,7 @@ describe("项目接口请求", () => {
   it("列表请求返回真实 records / total", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ records: [sampleProject()], total: 1 }));
     vi.stubGlobal("fetch", fetchMock);
-    const { data } = await fetchProjects();
+    const { data } = await api.project.list();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/projects");
@@ -113,18 +106,21 @@ describe("项目接口请求", () => {
   it("新增请求使用 POST 并发送完整请求体", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleProject(), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
-    const { data } = await createProject({
-      base_branch: "main",
-      caches: ["go-mod"],
-      environment: "go",
-      environment_version: "v0001",
-      id: "demo-service",
-      name: "示例服务",
-      repository_url: "ssh://git.example.com/team/repo",
-      work_dir: "/workspace/project",
+    const { data } = await api.project.create({
+      body: {
+        base_branch: "main",
+        caches: ["go-mod"],
+        default_host_id: "",
+        environment: "go",
+        environment_version: "v0001",
+        id: "demo-service",
+        name: "示例服务",
+        repository_url: "ssh://git.example.com/team/repo",
+        work_dir: "/workspace/project",
+      },
     });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(PROJECTS_PATH);
+    expect(url).toBe("/api/v1/projects");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toMatchObject({ id: "demo-service" });
     expect(data.id).toBe("demo-service");
@@ -133,11 +129,18 @@ describe("项目接口请求", () => {
   it("更新请求使用 PUT，标识只出现在路径里", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleProject({ name: "改名" })));
     vi.stubGlobal("fetch", fetchMock);
-    await updateProject("demo-service", {
-      base_branch: "main",
-      environment: "go",
-      name: "改名",
-      repository_url: "ssh://git.example.com/team/repo",
+    await api.project.update({
+      body: {
+        base_branch: "main",
+        caches: [],
+        default_host_id: "",
+        environment: "go",
+        environment_version: "",
+        name: "改名",
+        repository_url: "ssh://git.example.com/team/repo",
+        work_dir: "",
+      },
+      projectID: "demo-service",
     });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/projects/demo-service");
@@ -150,7 +153,7 @@ describe("项目接口请求", () => {
   it("删除请求使用 DELETE 且不需要响应体", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
-    await deleteProject("demo-service");
+    await api.project.delete({ projectID: "demo-service" });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/projects/demo-service");
     expect(init.method).toBe("DELETE");
@@ -586,7 +589,7 @@ describe("项目默认执行节点", () => {
         name: "构建机",
         port: 22,
         usable_for_remote_task: false,
-      } as Host,
+      } as HostResponse,
     ];
     expect(describeProjectDefaultHost({ hostID: "host-1", hosts, loaded: true })).toBe(
       "构建机（host-1）",

@@ -14,7 +14,7 @@
 import { Alert, Descriptions, Flex, Space, Typography } from "antd";
 import { Button, LinkButton } from "lingting-react-ui";
 
-import type { Task } from "@/lib/api";
+import type { TaskResponse } from "@agentflow/api";
 import { launchStageMeta } from "@/pages/tasks/launch";
 import {
   canSubmitRetry,
@@ -55,7 +55,7 @@ export function RetryTaskPanel({
   task,
 }: {
   onRefreshTask: () => Promise<string[]>;
-  task: Task;
+  task: TaskResponse;
 }) {
   const { clearOutcome, eligibility, operation, reloadEligibility, retry } = useTaskRetry({
     refresh: onRefreshTask,

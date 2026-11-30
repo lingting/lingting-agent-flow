@@ -15,14 +15,46 @@
  */
 import type { DictItem } from "lingting-react-ui";
 
-import type {
-  CodeSaveCommitStatus,
-  CodeSaveMergeStatus,
-  CodeSavePersistStatus,
-  CodeSavePushStatus,
-  CodeSaveRecord,
-  CodeSaveRecoveryStatus,
-} from "@/lib/api";
+import type { CodeSaveRecordListEntryResponse } from "@agentflow/api";
+
+/**
+ * 以下联合类型是"前端已知取值"清单，与 Go 端 domain 的枚举一一对应。
+ *
+ * SDK 把服务端枚举映射成 `string`（未知取值必须原样展示），因此这里只声明本页要展示的
+ * 取值集合，用于驱动映射表的完整性检查；映射函数仍然按字符串兜底。
+ */
+export type CodeSaveCommitStatus =
+  | "pending"
+  | "not_attempted"
+  | "no_changes"
+  | "succeeded"
+  | "failed"
+  | "unknown";
+
+export type CodeSavePushStatus =
+  | "pending"
+  | "not_attempted"
+  | "succeeded"
+  | "failed"
+  | "conflict"
+  | "unknown";
+
+export type CodeSaveMergeStatus =
+  | "pending"
+  | "not_requested"
+  | "skipped"
+  | "succeeded"
+  | "failed"
+  | "conflict"
+  | "unknown";
+
+export type CodeSavePersistStatus = "persisted" | "unconfirmed";
+
+export type CodeSaveRecoveryStatus =
+  | "unverified"
+  | "confirmed_applied"
+  | "confirmed_not_applied"
+  | "unverifiable";
 
 /** 一条展示结论：中文标签、颜色、是否已知取值、是否需要用户注意 */
 export type CodeSaveStatusMeta = {
@@ -179,7 +211,7 @@ export function stageLabel(stage?: string): string {
 }
 
 /** 合并是否被请求：只有 `merge_enabled` 为 true 才代表用户授权了合并 */
-export function mergeRequested(record: CodeSaveRecord): boolean {
+export function mergeRequested(record: CodeSaveRecordListEntryResponse): boolean {
   return record.merge_enabled === true;
 }
 
@@ -189,7 +221,7 @@ export function mergeRequested(record: CodeSaveRecord): boolean {
  * 合并结果必须结合 `merge_enabled` 一起读：没有请求合并时，`not_requested` 只是
  * 事实陈述，不能显示成失败，也不能暗示"已合并主分支"。
  */
-export function mergeSummary(record: CodeSaveRecord): string {
+export function mergeSummary(record: CodeSaveRecordListEntryResponse): string {
   if (!mergeRequested(record)) {
     return "本次保存没有请求合并基础分支；这不表示合并失败，也不表示已经合并。";
   }
@@ -219,7 +251,7 @@ export function mergeSummary(record: CodeSaveRecord): string {
  * `unknown` 必须明确说明"结果尚不确定"，不能表述为失败后可直接重试：未确认的推送
  * 可能已经到达远端，重试会改变远端历史。
  */
-export function pushSummary(record: CodeSaveRecord): string | undefined {
+export function pushSummary(record: CodeSaveRecordListEntryResponse): string | undefined {
   switch (record.push_status) {
     case "unknown":
       return "推送结果尚不确定，可能已经到达远端；必须先核验远程分支，不能直接重试。";
@@ -237,7 +269,7 @@ export function pushSummary(record: CodeSaveRecord): string | undefined {
 }
 
 /** 合并状态的结果提示（仅不确定与冲突需要额外说明） */
-export function mergeWarning(record: CodeSaveRecord): string | undefined {
+export function mergeWarning(record: CodeSaveRecordListEntryResponse): string | undefined {
   if (record.merge_status === "unknown") {
     return "合并结果尚不确定，必须核验后才能判断基础分支是否被更新。";
   }
@@ -250,7 +282,7 @@ export function mergeWarning(record: CodeSaveRecord): string | undefined {
  * 只陈述服务端给出的字段事实，不推断 Git 是否成功。返回空数组表示没有需要额外
  * 提示的内容。
  */
-export function recordWarnings(record: CodeSaveRecord): string[] {
+export function recordWarnings(record: CodeSaveRecordListEntryResponse): string[] {
   const warnings: string[] = [];
   if (record.persist_status === "unconfirmed") {
     warnings.push("该记录写入未确认，可能落后于真实 Git 现场，不能当作完整可信的记录。");
@@ -276,7 +308,7 @@ export function recordWarnings(record: CodeSaveRecord): string[] {
  * 记录里提交、推送、合并依次推进，但恢复结论只有一个字段，语义上属于"第一个仍
  * 待确认的阶段"。因此必须与 `stage` 一起读，不能当作三个阶段都已核验。
  */
-export function recoveryScope(record: CodeSaveRecord): string {
+export function recoveryScope(record: CodeSaveRecordListEntryResponse): string {
   return `核验结论只针对${stageLabel(record.stage)}；它不代表提交、推送、合并三个阶段都已核验。`;
 }
 
@@ -316,7 +348,7 @@ export function isKnownRecoveryStatus(value?: string): value is CodeSaveRecovery
  * 只依据五个维度里"不确定 / 失败 / 冲突 / 未确认"的事实，不从任务状态或步骤结果
  * 推断代码保存是否完整。
  */
-export function recordNeedsAttention(record: CodeSaveRecord): boolean {
+export function recordNeedsAttention(record: CodeSaveRecordListEntryResponse): boolean {
   return (
     commitStatusMeta(record.commit_status).attention ||
     pushStatusMeta(record.push_status).attention ||

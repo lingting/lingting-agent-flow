@@ -2,20 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
-  confirmPlanningSession,
-  fetchProjectRequirements,
-  fetchRequirement,
-  planningConfirmPath,
-  projectRequirementsPath,
-  REQUIREMENTS_PATH,
-  requirementPath,
-  type ConfirmPlanningSessionResponse,
-  type ConfirmedRequirement,
-  type ConfirmedTask,
+  type ConfirmRequirementResponse,
   type ImplementationPlan,
-  type PlanningRevision,
+  type PlanningRevisionResponse,
   type RequirementAnalysis,
-} from "../../src/lib/api";
+  type RequirementResponse,
+  type RequirementTaskResponse,
+} from "@agentflow/api";
+
+import { api } from "../../src/lib/api-client";
 import {
   confirmedTaskRows,
   describePlanningConfirmAvailability,
@@ -65,7 +60,9 @@ function samplePlan(count = 2): ImplementationPlan {
 }
 
 /** 方案版本 */
-function sampleRevision(overrides: Partial<PlanningRevision> = {}): PlanningRevision {
+function sampleRevision(
+  overrides: Partial<PlanningRevisionResponse> = {},
+): PlanningRevisionResponse {
   return {
     created_at: "2026-11-08T02:00:00Z",
     id: "revision-2",
@@ -79,7 +76,7 @@ function sampleRevision(overrides: Partial<PlanningRevision> = {}): PlanningRevi
 }
 
 /** 正式需求 */
-function sampleRequirement(overrides: Partial<ConfirmedRequirement> = {}): ConfirmedRequirement {
+function sampleRequirement(overrides: Partial<RequirementResponse> = {}): RequirementResponse {
   return {
     created_at: "2026-11-08T02:20:00Z",
     description: "补齐方案确认",
@@ -96,7 +93,10 @@ function sampleRequirement(overrides: Partial<ConfirmedRequirement> = {}): Confi
 }
 
 /** 正式任务 */
-function sampleTask(sequence: number, overrides: Partial<ConfirmedTask> = {}): ConfirmedTask {
+function sampleTask(
+  sequence: number,
+  overrides: Partial<RequirementTaskResponse> = {},
+): RequirementTaskResponse {
   return {
     acceptance_criteria: ["可以独立验收"],
     base_ref: "main",
@@ -112,7 +112,7 @@ function sampleTask(sequence: number, overrides: Partial<ConfirmedTask> = {}): C
 }
 
 /** 一份确认结果 */
-function sampleConfirmResponse(): ConfirmPlanningSessionResponse {
+function sampleConfirmResponse(): ConfirmRequirementResponse {
   return {
     adopted_revision_id: "revision-2",
     requirement: sampleRequirement(),
@@ -125,26 +125,37 @@ afterEach(() => {
 });
 
 describe("确认接口路径", () => {
-  it("确认挂在会话子资源，需求接口使用独立路径", () => {
-    expect(planningConfirmPath("session-1")).toBe("/api/v1/planning/sessions/session-1/confirm");
-    expect(REQUIREMENTS_PATH).toBe("/api/v1/requirements");
-    expect(requirementPath("requirement-1")).toBe("/api/v1/requirements/requirement-1");
-    expect(propertyPath()).toBe("/api/v1/projects/demo-project/requirements");
-    expect(() => requirementPath("  ")).toThrow("需求标识不能为空");
+  it("确认挂在会话子资源，需求接口使用独立路径", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(sampleConfirmResponse(), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.requirement.confirm({
+      body: { host_id: "", revision_id: "revision-2" },
+      sessionID: "session-1",
+    });
+    await api.requirement.detail({ requirementID: "requirement-1" });
+    await api.requirement.listByProject({ projectID: "demo-project" });
+
+    const targets = (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(
+      (call) => call[0],
+    );
+    expect(targets).toEqual([
+      "/api/v1/planning/sessions/session-1/confirm",
+      "/api/v1/requirements/requirement-1",
+      "/api/v1/projects/demo-project/requirements",
+    ]);
   });
 });
-
-/** 项目需求列表路径（便于断言）。 */
-function propertyPath() {
-  return projectRequirementsPath("demo-project");
-}
 
 describe("确认接口请求", () => {
   it("只提交 revision_id 与可选 host_id", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleConfirmResponse(), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { data } = await confirmPlanningSession("session-1", { revision_id: "revision-2" });
+    const { data } = await api.requirement.confirm({
+      body: { host_id: "", revision_id: "revision-2" },
+      sessionID: "session-1",
+    });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/planning/sessions/session-1/confirm");
     expect(init.method).toBe("POST");
@@ -157,14 +168,20 @@ describe("确认接口请求", () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleConfirmResponse(), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await confirmPlanningSession("session-1", { host_id: " host-1 ", revision_id: "revision-2" });
+    await api.requirement.confirm({
+      body: { host_id: "host-1", revision_id: "revision-2" },
+      sessionID: "session-1",
+    });
     const [, withHost] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(withHost.body as string)).toEqual({
       host_id: "host-1",
       revision_id: "revision-2",
     });
 
-    await confirmPlanningSession("session-1", { host_id: "  ", revision_id: "revision-2" });
+    await api.requirement.confirm({
+      body: { host_id: "", revision_id: "revision-2" },
+      sessionID: "session-1",
+    });
     const [, withoutHost] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     expect(JSON.parse(withoutHost.body as string)).toEqual({ revision_id: "revision-2" });
   });
@@ -175,12 +192,12 @@ describe("确认接口请求", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const detail = await fetchRequirement("requirement-1");
+    const detail = await api.requirement.detail({ requirementID: "requirement-1" });
     expect(detail.data.requirement.id).toBe("requirement-1");
     expect(detail.data.tasks[0]?.requirement_sequence).toBe(1);
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ records: [sampleRequirement()], total: 1 }));
-    const list = await fetchProjectRequirements("demo-project");
+    const list = await api.requirement.listByProject({ projectID: "demo-project" });
     expect(list.data.records[0]?.planning_session_id).toBe("session-1");
     const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/projects/demo-project/requirements");

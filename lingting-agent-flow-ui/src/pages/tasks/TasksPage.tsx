@@ -13,17 +13,9 @@ import {
 } from "lingting-react-ui";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import {
-  ApiError,
-  cancelTask,
-  cancelTaskWorkflow,
-  deleteTask,
-  fetchTasks,
-  startTask,
-  type Task,
-  type TaskStatus,
-  type WorkflowStatusResponse,
-} from "@/lib/api";
+import { ApiError, type TaskResponse, type WorkflowStatusResponse } from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import { CreateTaskModal } from "@/pages/tasks/CreateTaskModal";
 import {
   closeoutDisplay,
@@ -43,6 +35,7 @@ import {
   canCancelWorkflow,
   canDeleteTask,
   TASK_STATUS_META,
+  type TaskStatus,
   WORKFLOW_RUN_STATUS_DICT,
 } from "@/pages/tasks/status";
 import { useTaskLiveSnapshot } from "@/pages/tasks/useTaskLiveSnapshot";
@@ -121,7 +114,7 @@ function textType(color: string): "success" | "warning" | "danger" | "secondary"
  *   - `closeout` 与 `closeout_summary` 表达结论是否闭环，未确认时给出警示。
  * 三者都不由前端推导，也不互相替代。
  */
-function TaskDetail({ task }: { task: Task }) {
+function TaskDetail({ task }: { task: TaskResponse }) {
   const result = taskResultDisplay(task.final_result, task.closeout);
   const closeout = closeoutDisplay(task.closeout);
   const warning = conclusionWarning(task);
@@ -308,7 +301,7 @@ export function TasksPage() {
   const workflowLoading = snapshot.loading;
 
   /** 当前选中任务的最新副本：供 Actions 读取，避免闭包读到旧值 */
-  const selectedRef = useRef<Task>(undefined);
+  const selectedRef = useRef<TaskResponse>(undefined);
   selectedRef.current = selected;
 
   /** 重新拉取当前页真实数据 */
@@ -365,7 +358,7 @@ export function TasksPage() {
    * 重试必须由用户基于最新状态显式触发。
    */
   const handleStartTask = useCallback(
-    async (task: Task) => {
+    async (task: TaskResponse) => {
       if (launchingRef.current) return;
       launchingRef.current = true;
       setActionError(undefined);
@@ -373,7 +366,7 @@ export function TasksPage() {
       setLaunchOutcome(undefined);
       setStartingTaskID(task.id);
       try {
-        const { data } = await startTask(task.id);
+        const { data } = await api.taskLaunch.start({ taskID: task.id }, LONG_RUNNING_CALL_OPTIONS);
         setLaunchOutcome({ result: describeLaunchResult(data), taskName: task.name });
       } catch (cause) {
         // HTTP 失败：只展示服务端给出的错误，不根据前端预期推断服务端状态。
@@ -392,7 +385,7 @@ export function TasksPage() {
     async (taskID: string) => {
       setActionError(undefined);
       try {
-        await cancelTaskWorkflow(taskID);
+        await api.workflow.cancel({ taskID });
         await refreshNow();
       } catch (cause) {
         setActionError(describeError(cause));
@@ -406,10 +399,10 @@ export function TasksPage() {
    * 页面级不再保留按工作流状态判定的第二个恢复入口。
    */
   const handleCancel = useCallback(
-    async (task: Task) => {
+    async (task: TaskResponse) => {
       setActionError(undefined);
       try {
-        await cancelTask(task.id);
+        await api.task.cancel({ taskID: task.id });
         reload();
         if (selectedTaskID === task.id) {
           await refreshNow();
@@ -422,10 +415,10 @@ export function TasksPage() {
   );
 
   const handleDelete = useCallback(
-    async (task: Task) => {
+    async (task: TaskResponse) => {
       setActionError(undefined);
       try {
-        await deleteTask(task.id);
+        await api.task.delete({ taskID: task.id });
         if (selectedTaskID === task.id) {
           // 记录已删除：关闭详情并停止自动刷新。
           setSelectedTaskID(undefined);
@@ -438,7 +431,7 @@ export function TasksPage() {
     [reload, selectedTaskID],
   );
 
-  const columns = useMemo<ExTableColumn<Task & Record<string, unknown>>[]>(
+  const columns = useMemo<ExTableColumn<TaskResponse & Record<string, unknown>>[]>(
     () => [
       {
         dataIndex: "name",
@@ -526,7 +519,7 @@ export function TasksPage() {
       setLoadError(undefined);
       const selected = query.statuses ?? [];
       try {
-        const { data } = await fetchTasks({
+        const { data } = await api.task.list({
           current: params.current,
           size: params.size,
           status: selected.length > 0 ? selected : undefined,
@@ -661,7 +654,7 @@ export function TasksPage() {
         </Flex>
       )}
 
-      <ExTable<Task & Record<string, unknown>, { statuses: TaskStatus[] }>
+      <ExTable<TaskResponse & Record<string, unknown>, { statuses: TaskStatus[] }>
         actionRef={actionRef}
         columns={columns}
         locale={{ emptyText: "没有符合条件的任务" }}

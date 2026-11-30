@@ -14,7 +14,7 @@
  *      任务即将完成；
  *   4. 本模块不发起请求，也不写任何状态。
  */
-import type { RepairCycleEligibilityResponse } from "@/lib/api";
+import type { RepairCycleEligibilityResponse } from "@agentflow/api";
 import type { ActionEligibility } from "@/pages/tasks/steps";
 
 /** 一次资格查询的状态 */

@@ -4,11 +4,22 @@
  * 角色集合固定为四个，由服务端初始化：这里只决定展示顺序、中文标签与"哪些字段可以编辑"，
  * 不复制后端的校验规则。数据全部来自服务端，是否启用、模型与提示词都按接口返回值展示。
  */
-import type { Role, RoleType } from "@/lib/api";
-import { ApiError } from "@/lib/api";
+import { ApiError, type RoleResponse } from "@agentflow/api";
 
 /** 固定角色标识与角色页展示顺序：角色集合固定为四个，不可新增或删除 */
 const FIXED_ROLE_IDS = ["requirement_analyst", "planner", "developer", "validator"] as const;
+/**
+ * 角色类型的已知取值，与 Go 端固定的四个角色一致。
+ *
+ * SDK 把服务端枚举映射成 `string`（未知取值必须原样展示），因此这里只声明本页面要展示
+ * 的取值集合，用于驱动职责说明的完整性检查。
+ */
+export type RoleType = "requirement_analyst" | "planner" | "developer" | "validator";
+
+/** 判断角色类型是否为前端已知取值 */
+function isRoleType(value: string): value is RoleType {
+  return Object.hasOwn(ROLE_DUTY, value);
+}
 
 /** 角色类型的职责说明，取值与 Go 端固定的四个角色一致 */
 const ROLE_DUTY: Record<RoleType, string> = {
@@ -27,7 +38,7 @@ const PERMISSION_LABEL: Record<string, string> = {
 
 /** 读取角色职责说明；未知类型原样展示 */
 export function roleDutyLabel(type: string): string {
-  return ROLE_DUTY[type as RoleType] ?? type;
+  return isRoleType(type) ? ROLE_DUTY[type] : type;
 }
 
 /** 读取工具能力标签；未知取值原样展示 */
@@ -40,9 +51,9 @@ export function permissionLabel(permission: string): string {
  *
  * 只展示服务端确实返回的角色：缺失的角色不会被本地补造，也不会显示默认值冒充已保存的配置。
  */
-export function fixedRoleRows(roles: Role[]): Role[] {
+export function fixedRoleRows(roles: RoleResponse[]): RoleResponse[] {
   const byID = new Map(roles.map((role) => [role.id, role]));
-  const rows: Role[] = [];
+  const rows: RoleResponse[] = [];
   for (const id of FIXED_ROLE_IDS) {
     const role = byID.get(id);
     if (role) rows.push(role);

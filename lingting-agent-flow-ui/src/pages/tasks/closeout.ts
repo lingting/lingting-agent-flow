@@ -13,7 +13,22 @@
  */
 import type { DictItem } from "lingting-react-ui";
 
-import type { Task, TaskCloseoutState, TaskResult } from "@/lib/api";
+import type { TaskResponse } from "@agentflow/api";
+
+/**
+ * 最终结论的已知取值，与 Go 端 `domain.TaskResult` 的非空取值一致。
+ *
+ * SDK 把服务端枚举映射成 `string`：未知取值必须原样展示，因此这里只声明要展示的取值集合。
+ */
+export type TaskResult = "succeeded" | "failed" | "cancelled";
+
+/** 收尾闭环结论的已知取值，与 Go 端 `domain.TaskCloseoutState` 一致 */
+export type TaskCloseoutState =
+  | "confirmed"
+  | "pending"
+  | "unconfirmed"
+  | "inconsistent"
+  | "cancelled";
 
 /** 一条展示结论：标签、颜色、是否已知取值、是否需要用户注意 */
 export type ConclusionMeta = {
@@ -117,7 +132,7 @@ export function closeoutDisplay(closeout?: string): ConclusionMeta {
  * 优先使用服务端提供的 `closeout_summary`：它是领域层给出的唯一权威解释。
  * 缺省时返回中性提示，不由前端生成与事实可能矛盾的解释。
  */
-export function closeoutSummary(task: Task): string {
+export function closeoutSummary(task: TaskResponse): string {
   const summary = task.closeout_summary?.trim();
   if (summary) return summary;
   return TASK_CLOSEOUT_SUMMARY_MISSING;
@@ -129,7 +144,7 @@ export function closeoutSummary(task: Task): string {
  * 只有服务端明确给出未闭环或不一致的现场才警示；缺省与未知取值同样需要提示，
  * 因为它们都意味着"没有确认过的成功"。
  */
-export function conclusionNeedsAttention(task: Task): boolean {
+export function conclusionNeedsAttention(task: TaskResponse): boolean {
   const result = taskResultDisplay(task.final_result, task.closeout);
   const closeout = closeoutDisplay(task.closeout);
   return result.attention || closeout.attention;
@@ -141,7 +156,7 @@ export function conclusionNeedsAttention(task: Task): boolean {
  * 只在确实需要关注时返回内容，且不描述任何前端推断出的业务结论：
  * 具体原因来自服务端 `closeout_summary`。
  */
-export function conclusionWarning(task: Task): string | undefined {
+export function conclusionWarning(task: TaskResponse): string | undefined {
   if (!conclusionNeedsAttention(task)) return undefined;
   const result = taskResultDisplay(task.final_result, task.closeout);
   const facts: string[] = [];

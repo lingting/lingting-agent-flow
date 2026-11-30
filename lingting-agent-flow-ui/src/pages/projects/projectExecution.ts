@@ -5,7 +5,10 @@
  * 与稳定的阻塞原因常量，这里只补充中文标签与颜色，不新增状态、不改变语义，也不把
  * 未知取值折叠成"成功"或"失败"。
  */
-import type { ProjectExecutionStatus, ProjectTaskCounts } from "@/lib/api";
+import type { ProjectTaskCountsResponse } from "@agentflow/api";
+
+/** 项目执行状态的已知取值；未列出的取值按只读方式原样展示 */
+export type ProjectExecutionStatus = "idle" | "running" | "blocked" | "paused";
 import { taskStatusMeta } from "@/pages/tasks/status";
 
 /** 项目执行状态的展示信息 */
@@ -43,16 +46,15 @@ const PROJECT_EXECUTION_STATUS_META: Record<string, ProjectExecutionStatusMeta> 
 };
 
 /** 读取项目执行状态的展示信息；未知状态原样展示，不猜测语义 */
-export function projectExecutionStatusMeta(
-  status: ProjectExecutionStatus,
-): ProjectExecutionStatusMeta {
-  return (
-    PROJECT_EXECUTION_STATUS_META[status] ?? {
+export function projectExecutionStatusMeta(status: string): ProjectExecutionStatusMeta {
+  if (!Object.hasOwn(PROJECT_EXECUTION_STATUS_META, status)) {
+    return {
       color: "default",
       description: "服务端返回了未知的项目执行状态，页面按原值展示并保持只读。",
-      label: String(status),
-    }
-  );
+      label: status,
+    };
+  }
+  return PROJECT_EXECUTION_STATUS_META[status];
 }
 
 /** 需求进度状态的展示信息 */
@@ -116,13 +118,13 @@ export function projectTaskStatusMeta(status: string): { label: string; color: s
  * 只按已完成任务数量表达进度：不使用模型生成的完成度，也不以时间戳推断。任务总数为 0 时
  * 返回空串，避免出现 "0/0" 这种看似有进展的展示。
  */
-export function progressSummary(counts: ProjectTaskCounts): string {
+export function progressSummary(counts: ProjectTaskCountsResponse): string {
   if (counts.total <= 0) return "项目内没有正式任务";
   return `已完成 ${counts.completed} / 共 ${counts.total} 个任务`;
 }
 
 /** 任务数量统计的可读行，只列出非零项 */
-export function describeCounts(counts: ProjectTaskCounts): string {
+export function describeCounts(counts: ProjectTaskCountsResponse): string {
   const parts: string[] = [];
   if (counts.running > 0) parts.push(`执行中 ${counts.running}`);
   if (counts.pending > 0) parts.push(`待执行 ${counts.pending}`);

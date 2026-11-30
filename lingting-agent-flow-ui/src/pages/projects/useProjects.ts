@@ -7,16 +7,18 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchProjects, type Project } from "@/lib/api";
+import { ApiError, type ProjectResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 项目查询状态 */
 export type ProjectQueryState =
   /** 首次加载尚未开始或正在加载 */
-  | { status: "loading"; projects: Project[] }
+  | { status: "loading"; projects: ProjectResponse[] }
   /** 查询成功；列表可能为空，表示服务端还没有登记任何项目 */
-  | { status: "ready"; projects: Project[] }
+  | { status: "ready"; projects: ProjectResponse[] }
   /** 查询失败；错误来自接口，不是空列表 */
-  | { status: "error"; projects: Project[]; error: string };
+  | { status: "error"; projects: ProjectResponse[]; error: string };
 
 /** 把未知错误转成可读说明，保留服务端返回的业务提示 */
 export function describeProjectQueryError(error: unknown): string {
@@ -50,7 +52,8 @@ export function useProjects(): ProjectQueryState & { reload: () => void } {
     const requestID = requestRef.current + 1;
     requestRef.current = requestID;
     const controller = new AbortController();
-    fetchProjects({ signal: controller.signal })
+    api.project
+      .list({ signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ projects: data.records, status: "ready" });

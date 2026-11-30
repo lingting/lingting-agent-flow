@@ -11,7 +11,7 @@
  *      依据响应字段，绝不由其中一个推断另一个；
  *   3. 未知阻塞分类、未知任务状态与缺省可选字段都原样保留，并用中性文案说明。
  */
-import type { RetryEligibilityResponse, RetryTaskResponse } from "@/lib/api";
+import type { RetryEligibilityResponse, RetryTaskResponse } from "@agentflow/api";
 import { workflowRunStatusMeta } from "@/pages/tasks/status";
 
 /** 一条阻塞分类的展示结论 */

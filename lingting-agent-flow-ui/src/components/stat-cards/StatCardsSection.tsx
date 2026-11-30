@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError } from "@/lib/api";
+import { ApiError } from "@agentflow/api";
 
 import { StatCardsGroup } from "./StatCardsGroup";
 import type { StatCardItem, StatCardsError } from "./types";

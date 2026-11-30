@@ -12,12 +12,13 @@
  *   - 不把"未知状态"当作"可操作"或"已成功"；
  *   - 不由任务状态、`container_id` 或记录顺序猜出容器归属与可操作性。
  */
-import type {
-  ApiErrorKind,
-  ContainerDisposalAction,
-  ContainerDisposalOutcome,
-  TaskContainer,
-} from "@/lib/api";
+import type { ApiErrorKind, TaskContainerResponse } from "@agentflow/api";
+
+/** 容器处置动作的已知取值，与 Go 端 `domain.ContainerDisposalAction` 一致 */
+export type ContainerDisposalAction = "delete" | "detach";
+
+/** 一次容器处置的应用层结论的已知取值，与 Go 端 `app.ContainerDisposalOutcome` 一致 */
+export type ContainerDisposalOutcome = "completed" | "failed" | "uncertain";
 
 /** 展示元数据 */
 export type Meta = {
@@ -138,9 +139,15 @@ export const DISPOSAL_OUTCOME_META: Record<ContainerDisposalOutcome, Meta> = {
 
 /** 读取处置结论的展示元数据；未知取值原样展示且不使用成功色 */
 export function disposalOutcomeMeta(outcome: string): Meta {
-  const known = DISPOSAL_OUTCOME_META[outcome as ContainerDisposalOutcome];
-  if (known) return known;
-  return { color: "default", label: outcome || "未提供", terminal: false };
+  if (!isKnownDisposalOutcome(outcome)) {
+    return { color: "default", label: outcome || "未提供", terminal: false };
+  }
+  return DISPOSAL_OUTCOME_META[outcome];
+}
+
+/** 判断处置结论是否为前端已知取值 */
+function isKnownDisposalOutcome(outcome: string): outcome is ContainerDisposalOutcome {
+  return Object.hasOwn(DISPOSAL_OUTCOME_META, outcome);
 }
 
 /**
@@ -154,7 +161,7 @@ export function disposalOutcomeMeta(outcome: string): Meta {
  * 推断"其他状态一定可操作"——服务端还可能因节点预检失败而拒绝。
  */
 export function containerActionBlocked(
-  container: TaskContainer,
+  container: TaskContainerResponse,
   action: ContainerDisposalAction,
 ): boolean {
   if (container.detached || container.state === "detached") return true;
@@ -163,7 +170,7 @@ export function containerActionBlocked(
 }
 
 /** 判断容器是否已删除（用于列表中的中性展示） */
-export function containerRemoved(container: TaskContainer): boolean {
+export function containerRemoved(container: TaskContainerResponse): boolean {
   return container.state === "removed";
 }
 
@@ -173,7 +180,7 @@ export function containerRemoved(container: TaskContainer): boolean {
  * 只为"记录本身已处于终态"给出解释；其余情况返回 `undefined`，由服务端决定能否操作，
  * 不在前端制造第二套资格规则。
  */
-export function containerActionBlockedReason(container: TaskContainer): string | undefined {
+export function containerActionBlockedReason(container: TaskContainerResponse): string | undefined {
   if (container.detached || container.state === "detached") {
     return "该容器已脱离 AgentFlow 自动管理，不再接受自动删除或重复脱离；如需清理请人工处理。";
   }
@@ -217,10 +224,10 @@ export type DisposalOutcomeView = {
  *   - `detail` 是服务端原文，逐字展示。
  */
 export function describeDisposalOutcome(input: {
-  action: ContainerDisposalAction;
+  action: string;
   outcome: string;
   detail?: string;
-  container: TaskContainer;
+  container: TaskContainerResponse;
 }): DisposalOutcomeView {
   const meta = disposalOutcomeMeta(input.outcome);
   const details: string[] = [];

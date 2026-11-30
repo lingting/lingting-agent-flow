@@ -8,18 +8,20 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchEnvironments, type Environment } from "@/lib/api";
+import { ApiError, type EnvironmentResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 环境查询状态 */
 export type EnvironmentQueryState =
   /** 执行节点尚未选择，未发起请求 */
-  | { status: "idle"; environments: Environment[] }
+  | { status: "idle"; environments: EnvironmentResponse[] }
   /** 正在查询当前节点上的环境 */
-  | { status: "loading"; environments: Environment[] }
+  | { status: "loading"; environments: EnvironmentResponse[] }
   /** 查询成功；列表可能为空，表示该节点还没有任何环境版本 */
-  | { status: "ready"; environments: Environment[] }
+  | { status: "ready"; environments: EnvironmentResponse[] }
   /** 查询失败；错误来自接口，不是空列表 */
-  | { status: "error"; environments: Environment[]; error: string };
+  | { status: "error"; environments: EnvironmentResponse[]; error: string };
 
 /** 把未知错误转成可读说明，保留服务端返回的业务提示 */
 function describeError(error: unknown): string {
@@ -81,7 +83,8 @@ export function useEnvironments(hostID?: string): EnvironmentQueryState & { relo
       environments: hostChanged ? [] : previous.environments,
       status: "loading",
     }));
-    fetchEnvironments(trimmed, { signal: controller.signal })
+    api.environmentQuery
+      .list({ host_id: trimmed }, { signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ environments: data.records, status: "ready" });

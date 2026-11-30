@@ -14,11 +14,22 @@
  *   - 代码保存动作见 `internal/domain/code_save_recovery.go` 的
  *     `CodeSaveResumeProceed` / `CodeSaveResumeVerify` / `CodeSaveResumeBlocked`。
  */
-import type {
-  CodeSaveResumeAction,
-  ResumeBlockingCode,
-  ResumeEligibilityResponse,
-} from "@/lib/api";
+import type { ResumeEligibilityResponse } from "@agentflow/api";
+
+/** 代码保存动作的已知取值，与 Go 端 domain 的续跑判定一致 */
+export type CodeSaveResumeAction = "proceed" | "verify" | "blocked";
+
+/** 续跑阻塞分类的已知取值，取值来源见下方说明 */
+export type ResumeBlockingCode =
+  | "task_deleted"
+  | "cancel_requested"
+  | "container_missing"
+  | "container_detached"
+  | "container_not_running"
+  | "container_unreachable"
+  | "prerequisite_unmet"
+  | "code_save_unconfirmed"
+  | "code_save_indeterminate";
 
 /** 一条阻塞分类的展示结论 */
 export type ResumeBlockingMeta = {

@@ -8,7 +8,7 @@
  * 摘要只表达表单交互事实（是否由项目默认值写入、是否被用户改过），不推断服务端最终
  * 执行配置——服务端仍按 `firstNonBlank` 依次取"请求体非空值 → 项目配置"。
  */
-import type { Project } from "@/lib/api";
+import type { ProjectResponse } from "@agentflow/api";
 import {
   PROJECT_TEXT_FIELDS,
   projectFieldSourceLabel,
@@ -53,7 +53,7 @@ export function projectExecutionSummary(input: {
   /** 表单当前取值，取值来源是表单本身 */
   current: Partial<Record<ProjectPrefillField, string | undefined>>;
   /** 关联项目；未选择时为 undefined，此时不给出任何"来自项目"的说明 */
-  project?: Project;
+  project?: ProjectResponse;
   /** 当前取值由项目默认值写入的字段 */
   applied: readonly ProjectPrefillField[];
   /** 用户显式设置过取值的字段 */

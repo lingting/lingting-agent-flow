@@ -1,8 +1,9 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { Badge, Button, Flex, Tooltip, Typography } from "antd";
 
-import type { ApiError } from "@/lib/api";
-import type { ConnectionState } from "@/lib/api/useApiConnection";
+import type { ApiError } from "@agentflow/api";
+
+import type { ConnectionState } from "@/lib/api-connection/useApiConnection";
 
 import "./ApiConnectionStatus.css";
 

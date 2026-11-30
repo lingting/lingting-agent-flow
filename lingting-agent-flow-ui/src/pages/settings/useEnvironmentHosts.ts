@@ -7,17 +7,19 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { fetchHosts, type Host } from "@/lib/api";
+import type { HostResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { describeEnvironmentError } from "@/pages/settings/settings-environments";
 
 /** 执行节点查询状态 */
 export type HostQueryState =
   /** 首次加载或重新加载中 */
-  | { status: "loading"; hosts: Host[] }
+  | { status: "loading"; hosts: HostResponse[] }
   /** 查询成功；列表可能为空，表示服务端还没有登记任何执行节点 */
-  | { status: "ready"; hosts: Host[] }
+  | { status: "ready"; hosts: HostResponse[] }
   /** 查询失败；错误来自接口，不是空列表 */
-  | { status: "error"; hosts: Host[]; error: string };
+  | { status: "error"; hosts: HostResponse[]; error: string };
 
 /** 查询全部执行节点，并提供重新加载入口 */
 export function useEnvironmentHosts(): HostQueryState & { reload: () => void } {
@@ -37,7 +39,8 @@ export function useEnvironmentHosts(): HostQueryState & { reload: () => void } {
     // 刷新时保留上一份真实节点数据：清空会让已选中节点的详情面板被卸载，
     // 从而丢失刚收到的构建结论。
     setState((previous) => ({ hosts: previous.hosts, status: "loading" }));
-    fetchHosts({ signal: controller.signal })
+    api.host
+      .list({ signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ hosts: data.records, status: "ready" });

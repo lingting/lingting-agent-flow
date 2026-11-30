@@ -6,16 +6,18 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchRoles, type Role } from "@/lib/api";
+import { ApiError, type RoleResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 角色查询状态 */
 export type RoleQueryState =
   /** 首次加载尚未开始或正在加载 */
-  | { status: "loading"; roles: Role[] }
+  | { status: "loading"; roles: RoleResponse[] }
   /** 查询成功；列表可能为空，表示数据库里确实没有角色记录 */
-  | { status: "ready"; roles: Role[] }
+  | { status: "ready"; roles: RoleResponse[] }
   /** 查询失败；错误来自接口，不是空列表 */
-  | { status: "error"; roles: Role[]; error: string };
+  | { status: "error"; roles: RoleResponse[]; error: string };
 
 /** 把未知错误转成可读说明，保留服务端返回的业务提示 */
 export function describeRoleQueryError(error: unknown): string {
@@ -49,7 +51,8 @@ export function useRoles(): RoleQueryState & { reload: () => void } {
     const requestID = requestRef.current + 1;
     requestRef.current = requestID;
     const controller = new AbortController();
-    fetchRoles({ signal: controller.signal })
+    api.role
+      .list({ signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted || requestRef.current !== requestID) return;
         setState({ roles: data.records, status: "ready" });

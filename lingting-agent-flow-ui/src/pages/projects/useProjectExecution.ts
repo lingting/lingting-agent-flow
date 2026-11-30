@@ -12,22 +12,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
-  cancelProjectExecution,
-  fetchProjectExecution,
-  startProjectExecution,
   type ProjectExecutionResponse,
-  type ProjectExecutionSnapshot,
-  type ProjectExecutionTask,
-} from "@/lib/api";
+  type ProjectExecutionStatusResponse,
+  type ProjectExecutionTaskResponse,
+} from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 项目执行查询状态 */
 export type ProjectExecutionQueryState =
   /** 尚未选择项目，或正在加载 */
-  | { status: "loading"; snapshot?: undefined; tasks: ProjectExecutionTask[] }
+  | { status: "loading"; snapshot?: undefined; tasks: ProjectExecutionTaskResponse[] }
   /** 查询成功；snapshot 是服务端的真实投影 */
-  | { status: "ready"; snapshot: ProjectExecutionSnapshot; tasks: ProjectExecutionTask[] }
+  | {
+      status: "ready";
+      snapshot: ProjectExecutionStatusResponse;
+      tasks: ProjectExecutionTaskResponse[];
+    }
   /** 查询失败；错误来自接口，不是"没有任务" */
-  | { status: "error"; tasks: ProjectExecutionTask[]; error: string };
+  | { status: "error"; tasks: ProjectExecutionTaskResponse[]; error: string };
 
 /** 项目执行动作的展示状态 */
 export type ProjectExecutionAction = {
@@ -81,7 +84,7 @@ export function useProjectExecution(projectID?: string) {
     requestRef.current = requestID;
     setState({ status: "loading", tasks: [] });
     try {
-      const { data } = await fetchProjectExecution(projectID);
+      const { data } = await api.projectExecution.executionStatus({ projectID });
       if (requestRef.current !== requestID) return;
       setState(readState(data));
     } catch (cause) {
@@ -125,8 +128,14 @@ export function useProjectExecution(projectID?: string) {
     [load, projectID],
   );
 
-  const start = useCallback(() => runAction(startProjectExecution), [runAction]);
-  const cancel = useCallback(() => runAction(cancelProjectExecution), [runAction]);
+  const start = useCallback(
+    () => runAction((id) => api.projectExecution.start({ projectID: id })),
+    [runAction],
+  );
+  const cancel = useCallback(
+    () => runAction((id) => api.projectExecution.cancel({ projectID: id })),
+    [runAction],
+  );
 
   useEffect(() => {
     void load();

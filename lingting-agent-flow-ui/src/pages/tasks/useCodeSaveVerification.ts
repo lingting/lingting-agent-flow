@@ -15,7 +15,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, verifyCodeSave } from "@/lib/api";
+import { ApiError } from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   acceptVerifyResponse,
   beginVerifyRequest,
@@ -115,7 +117,10 @@ export function useCodeSaveVerification(
         acceptVerifyResponse(gateRef.current, ticket, activeTaskRef.current, false);
 
       try {
-        const { data } = await verifyCodeSave(taskID, record);
+        const { data } = await api.codeSaveVerify.verify(
+          { body: { container_id: "", work_dir: "" }, recordID: record, taskID },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         if (!accepted()) return;
         if (!responseBelongsTo(data, record)) {
           // 服务端返回的记录不属于本次核验的记录：宁可报错，也不把结论挂到别的记录上。

@@ -5,7 +5,7 @@
  */
 import { Flex, Typography } from "antd";
 
-import type { RequirementAnalysis } from "@/lib/api";
+import type { RequirementAnalysis } from "@agentflow/api";
 import { requirementAnalysisSections } from "@/pages/planning/planning";
 
 /** 需求分析预览面板 */

@@ -26,12 +26,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
-  fetchTaskResumeEligibility,
-  resumeTaskWorkflow,
   type ResumeEligibilityResponse,
   type ResumeWorkflowRequest,
-  type WorkflowRun,
-} from "@/lib/api";
+  type WorkflowRunResponse,
+} from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   acceptResumeResponse,
   beginResumeRequest,
@@ -127,7 +127,7 @@ export type ResumeOperationState = {
   /** 是否有恢复请求在途 */
   running: boolean;
   /** 最近一次被服务端受理的真实响应；刷新失败不影响它 */
-  outcome?: WorkflowRun;
+  outcome?: WorkflowRunResponse;
   /** 请求被服务端拒绝的业务错误说明 */
   failure?: string;
   /** 请求结果不确定（超时 / 网络中断 / 取消）的明确提示 */
@@ -156,7 +156,7 @@ export type ResumeEligibility = {
   reload: () => void;
   operation: ResumeOperationState;
   /** 发起一次显式恢复；资格未确认、不属于当前任务或已在途时不发送请求 */
-  resume: (body: Omit<ResumeWorkflowRequest, "run_id"> & { run_id: string }) => Promise<void>;
+  resume: (body: Partial<ResumeWorkflowRequest> & { run_id: string }) => Promise<void>;
   /** 清除上一次操作结论 */
   clearOutcome: () => void;
 };
@@ -219,7 +219,8 @@ export function useResumeEligibility(options: UseResumeEligibilityOptions): Resu
     const requestID = requestRef.current + 1;
     requestRef.current = requestID;
     const controller = new AbortController();
-    fetchTaskResumeEligibility(trimmed, { signal: controller.signal })
+    api.resumeEligibility
+      .get({ taskID: trimmed }, { signal: controller.signal })
       .then(({ data }) => {
         if (!resumeResponseAccepted(requestID, requestRef.current, controller.signal.aborted))
           return;
@@ -239,7 +240,7 @@ export function useResumeEligibility(options: UseResumeEligibilityOptions): Resu
 
   /** 发起一次显式恢复：服务端仍会重新核验全部前置条件，前端只提交请求并如实展示结果 */
   const resume = useCallback(
-    async (body: Omit<ResumeWorkflowRequest, "run_id"> & { run_id: string }) => {
+    async (body: Partial<ResumeWorkflowRequest> & { run_id: string }) => {
       const target = activeTaskRef.current;
       if (!target || resumingRef.current) return;
 
@@ -253,7 +254,18 @@ export function useResumeEligibility(options: UseResumeEligibilityOptions): Resu
         acceptResumeResponse(resumeGateRef.current, ticket, activeTaskRef.current, false);
 
       try {
-        const { data } = await resumeTaskWorkflow(target, body);
+        const { data } = await api.workflow.resume(
+          {
+            body: {
+              prompt: "",
+              timeout_seconds: 0,
+              validation_timeout_seconds: 0,
+              ...body,
+            },
+            taskID: target,
+          },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         if (accepted()) setOperation({ outcome: data, running: false });
       } catch (cause) {
         if (accepted()) {

@@ -1,7 +1,9 @@
 import { Alert, Form, Input, Modal, Select, Space, Switch, Typography } from "antd";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { ApiError, createTask, type CreateTaskRequest, type Environment } from "@/lib/api";
+import { ApiError, type CreateTaskRequest, type EnvironmentResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import {
   findProject,
   projectSelectOptions,
@@ -68,31 +70,36 @@ function splitLines(value?: string): string[] | undefined {
 
 /** 把表单值转换为接口请求体，省略空字段 */
 export function toCreateTaskRequest(values: CreateTaskFormValues): CreateTaskRequest {
-  const request: CreateTaskRequest = {
-    acceptance_criteria: splitLines(values.acceptance_criteria),
+  // 服务端请求体字段都是非指针类型：省略与传零值等价。SDK 按 Go 字段声明把它们标成
+  // 必填，因此这里显式给出零值，而不是删除 undefined 键让服务端去猜。
+  return {
+    acceptance_criteria: splitLines(values.acceptance_criteria) ?? [],
+    agent_timeout_seconds: 0,
     base_branch: values.base_branch.trim(),
-    commands: splitLines(values.commands),
+    caches: [],
+    commands: splitLines(values.commands) ?? [],
     description: values.description.trim(),
     developer_role_id: values.developer_role_id.trim(),
     environment: values.environment.trim(),
-    environment_version: values.environment_version?.trim() || undefined,
+    environment_version: values.environment_version?.trim() ?? "",
     host_id: values.host_id.trim(),
+    idempotency_key: "",
+    max_attempts: 0,
+    max_plan_steps: 0,
     merge_after_push: values.merge_after_push ?? false,
     name: values.name.trim(),
     planner_role_id: values.planner_role_id.trim(),
     priority: values.priority,
     project_id: values.project_id.trim(),
     repository_url: values.repository_url.trim(),
-    validator_role_id: values.validator_role_id?.trim() || undefined,
-    work_dir: values.work_dir?.trim() || undefined,
+    retry_network: false,
+    retry_timeout: false,
+    retry_verification: false,
+    retry_wait_seconds: 0,
+    validator_role_id: values.validator_role_id?.trim() ?? "",
+    verification_timeout_seconds: 0,
+    work_dir: values.work_dir?.trim() ?? "",
   };
-  // 未填写的可选字段直接移除，避免请求体里出现 undefined 键。
-  for (const key of Object.keys(request) as (keyof CreateTaskRequest)[]) {
-    if (request[key] === undefined) {
-      delete request[key];
-    }
-  }
-  return request;
 }
 
 /** 把未知错误转成可读说明 */
@@ -300,7 +307,7 @@ export function CreateTaskModal({ open, onCancel, onCreated }: CreateTaskModalPr
   }, [open]);
 
   /** 环境变化：版本必须重新选择，旧环境的版本不适用于新环境 */
-  const handleEnvironmentChange = (environment?: Environment) => {
+  const handleEnvironmentChange = (environment?: EnvironmentResponse) => {
     form.setFieldsValue({ environment: environment?.name, environment_version: undefined });
     const next = new Set(overriddenRef.current);
     if (environment?.name) next.add("environment");
@@ -434,8 +441,8 @@ export function CreateTaskModal({ open, onCancel, onCreated }: CreateTaskModalPr
     }
     setSubmitting(true);
     try {
-      await createTask(
-        toCreateTaskRequest({
+      await api.task.create({
+        body: toCreateTaskRequest({
           ...values,
           developer_role_id: roleSelection.developer_role_id,
           environment: selection.environment,
@@ -445,7 +452,7 @@ export function CreateTaskModal({ open, onCancel, onCreated }: CreateTaskModalPr
           planner_role_id: roleSelection.planner_role_id,
           validator_role_id: roleSelection.validator_role_id,
         }),
-      );
+      });
       form.resetFields();
       await onCreated();
     } catch (cause) {

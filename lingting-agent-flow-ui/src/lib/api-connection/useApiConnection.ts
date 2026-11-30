@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, fetchHealth, type HealthResponse } from "@/lib/api";
+import { ApiError, type Health } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 
 /** 连接状态：只描述 AgentFlow HTTP API 的可用性 */
 export type ConnectionStatus = "checking" | "connected" | "disconnected";
@@ -10,7 +12,7 @@ export type ConnectionState = {
   /** 当前状态；首次检查完成前恒为 checking，不默认显示已连接 */
   status: ConnectionStatus;
   /** 最近一次成功的健康检查结果 */
-  health?: HealthResponse;
+  health?: Health;
   /** 失败原因，仅 disconnected 时存在 */
   error?: ApiError;
   /** 最近一次检查完成时间 */
@@ -55,7 +57,7 @@ export function useApiConnection(options: UseApiConnectionOptions = {}) {
     controllerRef.current = controller;
     setState((previous) => ({ ...previous, status: "checking" }));
     try {
-      const { data } = await fetchHealth({ signal: controller.signal });
+      const { data } = await api.health.check({ signal: controller.signal });
       if (controller.signal.aborted) return;
       setState({ checkedAt: new Date(), health: data, status: "connected" });
     } catch (error) {

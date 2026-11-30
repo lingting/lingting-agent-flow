@@ -6,7 +6,43 @@
  */
 import type { DictItem } from "lingting-react-ui";
 
-import type { Task, TaskStatus, WorkflowRun, WorkflowRunStatus, WorkflowStage } from "@/lib/api";
+import type { TaskResponse, WorkflowRunResponse } from "@agentflow/api";
+
+/**
+ * 任务状态的已知取值，与 Go 端 `domain.TaskStatus` 完全一致。
+ *
+ * SDK 按 `encoding/json` 的实际行为把服务端枚举映射成 `string`：未知取值必须原样展示，
+ * 因此已知取值集合只用于驱动展示元数据，不用于限制服务端能返回什么。
+ */
+export type TaskStatus =
+  | "queued"
+  | "preparing"
+  | "planning"
+  | "planned"
+  | "developing"
+  | "verifying"
+  | "saving"
+  | "cancelling"
+  | "retrying"
+  | "paused"
+  | "recovery_required"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** 工作流执行状态的已知取值，与 Go 端 `domain.WorkflowRunStatus` 一致 */
+export type WorkflowRunStatus =
+  | "pending"
+  | "running"
+  | "blocked"
+  | "cancel_requested"
+  | "cancelled"
+  | "completed"
+  | "failed"
+  | "recovery_required";
+
+/** 工作流执行阶段的已知取值，与 Go 端 `domain.WorkflowStage` 一致 */
+export type WorkflowStage = "waiting" | "step_execution" | "code_save" | "finalize" | "stopped";
 
 /** 状态展示信息 */
 export type TaskStatusMeta = {
@@ -48,13 +84,16 @@ export const TASK_STATUS_OPTIONS = Object.entries(TASK_STATUS_META).map(([value,
  * 它只是 `TASK_STATUS_META` 的另一种形状，用于需要按字符串查标签的场景（例如服务端返回的
  * 状态值可能不在联合类型内）。不新增状态名，也不改变语义。
  */
-export const TASK_STATUS_LABEL: Record<TaskStatus, string> = Object.fromEntries(
+export const TASK_STATUS_LABEL: Record<string, string> = Object.fromEntries(
   Object.entries(TASK_STATUS_META).map(([value, meta]) => [value, meta.label]),
-) as Record<TaskStatus, string>;
+);
 
 /** 读取状态元数据；未知状态原样展示，不猜测语义 */
-export function taskStatusMeta(status: TaskStatus): TaskStatusMeta {
-  return TASK_STATUS_META[status] ?? { active: false, color: "default", label: String(status) };
+export function taskStatusMeta(status: string): TaskStatusMeta {
+  if (!isKnownTaskStatus(status)) {
+    return { active: false, color: "default", label: status };
+  }
+  return TASK_STATUS_META[status];
 }
 
 /**
@@ -74,8 +113,7 @@ export function isKnownTaskStatus(status: string): status is TaskStatus {
  * 使用同一份映射，否则同一个事实会同时以"开发中"和"developing"两种形态出现。
  */
 export function taskStatusLabel(status: string): string {
-  if (!Object.hasOwn(TASK_STATUS_LABEL, status)) return status;
-  return TASK_STATUS_LABEL[status as TaskStatus];
+  return TASK_STATUS_LABEL[status] ?? status;
 }
 
 /**
@@ -84,12 +122,12 @@ export function taskStatusLabel(status: string): string {
  * 已停止执行的任务（含 `failed`）不能取消，否则服务端会返回 409；
  * 已处于 `cancelling` 时请求已经记录，不需要重复发起。
  */
-export function canCancelTask(task: Task): boolean {
+export function canCancelTask(task: TaskResponse): boolean {
   return !task.status_finished && task.status !== "cancelling";
 }
 
 /** 是否允许删除：只有已停止执行的任务可以删除，与服务端删除规则一致 */
-export function canDeleteTask(task: Task): boolean {
+export function canDeleteTask(task: TaskResponse): boolean {
   return task.status_finished;
 }
 
@@ -129,15 +167,11 @@ export const WORKFLOW_RUN_STATUS_DICT: DictItem<string>[] = Object.entries(
 ).map(([value, meta]) => ({ label: meta.label, tagColor: meta.color, value }));
 
 /** 读取工作流状态元数据；未知状态原样展示，不猜测语义 */
-export function workflowRunStatusMeta(status: WorkflowRunStatus): WorkflowRunStatusMeta {
-  return (
-    WORKFLOW_RUN_STATUS_META[status] ?? {
-      active: false,
-      color: "default",
-      label: String(status),
-      terminal: false,
-    }
-  );
+export function workflowRunStatusMeta(status: string): WorkflowRunStatusMeta {
+  if (!isKnownWorkflowRunStatus(status)) {
+    return { active: false, color: "default", label: status, terminal: false };
+  }
+  return WORKFLOW_RUN_STATUS_META[status];
 }
 
 /**
@@ -163,10 +197,14 @@ export const WORKFLOW_STAGE_LABEL: Record<WorkflowStage, string> = {
   stopped: "已停止",
 };
 
+/** 判断工作流阶段是否为前端已知取值 */
+function isKnownWorkflowStage(stage: string): stage is WorkflowStage {
+  return Object.hasOwn(WORKFLOW_STAGE_LABEL, stage);
+}
+
 /** 把工作流阶段取值翻译为中文标签，未知取值原样返回 */
 export function workflowStageLabel(stage: string): string {
-  if (!Object.hasOwn(WORKFLOW_STAGE_LABEL, stage)) return stage;
-  return WORKFLOW_STAGE_LABEL[stage as WorkflowStage];
+  return isKnownWorkflowStage(stage) ? WORKFLOW_STAGE_LABEL[stage] : stage;
 }
 
 /**
@@ -175,7 +213,7 @@ export function workflowStageLabel(stage: string): string {
  * 判定依据任务状态：只有能合法迁移到 `developing` 的状态才可以启动，与服务端
  * `domain.TaskStatus.AllowsStepExecution` 保持一致；已请求取消或已结束的任务不允许。
  */
-export function canStartWorkflow(task: Task): boolean {
+export function canStartWorkflow(task: TaskResponse): boolean {
   if (task.cancel_requested || task.status_finished) return false;
   switch (task.status) {
     case "preparing":
@@ -191,7 +229,7 @@ export function canStartWorkflow(task: Task): boolean {
 }
 
 /** 是否允许请求取消工作流：只有正在推进的执行可以取消 */
-export function canCancelWorkflow(run?: WorkflowRun): boolean {
+export function canCancelWorkflow(run?: WorkflowRunResponse): boolean {
   if (!run) return false;
   if (run.status_terminal || run.cancel_requested) return false;
   return run.status === "running" || run.status === "pending";

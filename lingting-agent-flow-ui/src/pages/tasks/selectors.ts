@@ -11,7 +11,10 @@
  *   - 角色是否可用只看接口返回的 `enabled`，并按 `type` 分类；
  *   - 最终裁决仍在服务端（`ensureRoles`、`resolveHost`、`EnsureHostUsableForRemoteTask`）。
  */
-import type { Host, Role, RoleType } from "@/lib/api";
+import type { HostResponse, RoleResponse } from "@agentflow/api";
+
+/** 角色类型的已知取值，与 Go 端 `domain.RoleType` 的全部取值一致 */
+export type RoleType = "requirement_analyst" | "planner" | "developer" | "validator";
 
 /** 角色类型的展示顺序与中文名称，覆盖 Go 端 `domain.RoleType` 的全部取值 */
 export const ROLE_TYPE_META: Record<RoleType, { label: string; description: string }> = {
@@ -23,7 +26,8 @@ export const ROLE_TYPE_META: Record<RoleType, { label: string; description: stri
 
 /** 角色类型的中文标签；未知类型原样展示 */
 export function roleTypeLabel(type: string): string {
-  return ROLE_TYPE_META[type as RoleType]?.label ?? type;
+  if (!Object.hasOwn(ROLE_TYPE_META, type)) return type;
+  return ROLE_TYPE_META[type as RoleType].label;
 }
 
 /**
@@ -31,12 +35,16 @@ export function roleTypeLabel(type: string): string {
  *
  * 已禁用角色不进入选项：接口如实返回它们是用于诊断，不代表它们可用于创建任务。
  */
-export function enabledRolesOfType(roles: Role[], type: RoleType): Role[] {
+export function enabledRolesOfType(roles: RoleResponse[], type: RoleType): RoleResponse[] {
   return roles.filter((role) => role.type === type && role.enabled);
 }
 
 /** 判断某个角色 ID 是否是当前可用的该类型角色 */
-export function isEnabledRoleOfType(roles: Role[], type: RoleType, roleID?: string): boolean {
+export function isEnabledRoleOfType(
+  roles: RoleResponse[],
+  type: RoleType,
+  roleID?: string,
+): boolean {
   const trimmed = roleID?.trim();
   if (!trimmed) return false;
   return enabledRolesOfType(roles, type).some((role) => role.id === trimmed);
@@ -56,7 +64,7 @@ export type RoleSelectOption = {
  * 启用角色按名称展示，模型与执行器作为辅助信息；禁用角色也展示但被禁用，
  * 让用户能看出"角色存在但被禁用"，而不是误以为角色不存在。
  */
-export function roleSelectOptions(roles: Role[], type: RoleType): RoleSelectOption[] {
+export function roleSelectOptions(roles: RoleResponse[], type: RoleType): RoleSelectOption[] {
   return roles
     .filter((role) => role.type === type)
     .map((role) => {
@@ -76,7 +84,7 @@ export function roleSelectOptions(roles: Role[], type: RoleType): RoleSelectOpti
  * 只根据服务端字段给出可读说明，不在前端重新判断节点是否可用：
  * `usable_for_remote_task` 由后端按与准入校验相同的规则计算。
  */
-export function hostUnavailableReason(host: Host): string | undefined {
+export function hostUnavailableReason(host: HostResponse): string | undefined {
   if (!host.enabled) return "该执行节点已禁用";
   if (host.usable_for_remote_task) return undefined;
   if (host.validation_status === "checking") return "环境预检尚未完成";
@@ -84,7 +92,7 @@ export function hostUnavailableReason(host: Host): string | undefined {
 }
 
 /** 判断节点是否可以用于任务创建 */
-export function hostSelectable(host: Host): boolean {
+export function hostSelectable(host: HostResponse): boolean {
   return host.enabled && host.usable_for_remote_task;
 }
 
@@ -98,7 +106,7 @@ export type HostSelectOption = {
 };
 
 /** 节点的地址展示：`用户@主机:端口`，不包含私钥路径等与选择无关的信息 */
-export function hostAddress(host: Host): string {
+export function hostAddress(host: HostResponse): string {
   return `${host.username}@${host.host}:${host.port}`;
 }
 
@@ -108,7 +116,7 @@ export function hostAddress(host: Host): string {
  * 不可用节点仍展示（让用户看到真实状态与原因）但被禁用；不展示私钥路径、
  * 指纹等与"选择哪个节点"无关的信息。
  */
-export function hostSelectOptions(hosts: Host[]): HostSelectOption[] {
+export function hostSelectOptions(hosts: HostResponse[]): HostSelectOption[] {
   return hosts.map((host) => {
     const reason = hostUnavailableReason(host);
     const parts = [host.name || host.id, hostAddress(host)];
@@ -124,12 +132,12 @@ export function hostSelectOptions(hosts: Host[]): HostSelectOption[] {
 }
 
 /** 可用于任务创建的节点（已启用且通过远程任务准入） */
-export function selectableHosts(hosts: Host[]): Host[] {
+export function selectableHosts(hosts: HostResponse[]): HostResponse[] {
   return hosts.filter(hostSelectable);
 }
 
 /** 按 ID 查找节点 */
-export function findHost(hosts: Host[], hostID?: string): Host | undefined {
+export function findHost(hosts: HostResponse[], hostID?: string): HostResponse | undefined {
   const trimmed = hostID?.trim();
   if (!trimmed) return undefined;
   return hosts.find((host) => host.id === trimmed);
@@ -156,7 +164,7 @@ export type RoleSelectionResult =
  * 该类型的启用角色、验证角色选了却不是启用的验证角色。不猜测默认角色。
  */
 export function resolveRoleSelection(input: {
-  roles: Role[];
+  roles: RoleResponse[];
   /** 角色查询是否已经成功完成 */
   loaded: boolean;
   plannerRoleID?: string;
@@ -207,7 +215,7 @@ export type HostSelectionResult = { ok: true; host_id: string } | { ok: false; e
  * 未选择、不属于列表或不可用都返回可读原因，不提交猜测的节点。
  */
 export function resolveHostSelection(input: {
-  hosts: Host[];
+  hosts: HostResponse[];
   loaded: boolean;
   hostID?: string;
 }): HostSelectionResult {

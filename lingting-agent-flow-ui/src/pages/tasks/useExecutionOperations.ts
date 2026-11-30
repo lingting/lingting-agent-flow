@@ -13,22 +13,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
-  executeAndValidateStep as callExecuteAndValidate,
-  executeStep as callExecuteStep,
-  executeSteps as callExecuteSteps,
-  generatePlan as callGeneratePlan,
-  initializeAttemptCode,
-  openRepairCycle as callOpenRepairCycle,
-  validateAttempt as callValidateAttempt,
-  type Attempt,
+  type AttemptResponse,
   type ExecuteAndValidateStepRequest,
   type ExecuteStepRequest,
   type ExecuteStepsRequest,
   type InitializeCodeRequest,
   type PlanRequest,
-  type Step,
+  type StepResponse,
   type ValidateAttemptRequest,
-} from "@/lib/api";
+} from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   describeExecuteAndValidateResult,
   describeExecuteStepResult,
@@ -228,63 +223,102 @@ export function useExecutionOperations(options: {
   }, []);
 
   const plan = useCallback(
-    (body: PlanRequest = {}) =>
+    (body: Partial<PlanRequest> = {}) =>
       runOperation({ key: "plan" }, async () => {
-        const { data } = await callGeneratePlan(taskID ?? "", body);
+        const { data } = await api.workflow.plan(
+          { body: { prompt: "", timeout_seconds: 0, ...body }, taskID: taskID ?? "" },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describePlanResult(data);
       }),
     [runOperation, taskID],
   );
 
   const executeStep = useCallback(
-    (step: Step, body: ExecuteStepRequest = {}) =>
+    (step: StepResponse, body: Partial<ExecuteStepRequest> = {}) =>
       runOperation({ key: "execute-step", stepID: step.id }, async () => {
-        const { data } = await callExecuteStep(taskID ?? "", step.id, body);
+        const { data } = await api.stepExecution.execute(
+          {
+            body: { prompt: "", timeout_seconds: 0, ...body },
+            stepID: step.id,
+            taskID: taskID ?? "",
+          },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describeExecuteStepResult(data);
       }),
     [runOperation, taskID],
   );
 
   const executeSteps = useCallback(
-    (body: ExecuteStepsRequest = {}) =>
+    (body: Partial<ExecuteStepsRequest> = {}) =>
       runOperation({ key: "execute-steps" }, async () => {
-        const { data } = await callExecuteSteps(taskID ?? "", body);
+        const { data } = await api.stepExecution.executeSteps(
+          { body: { prompt: "", timeout_seconds: 0, ...body }, taskID: taskID ?? "" },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describeExecuteStepsResult(data);
       }),
     [runOperation, taskID],
   );
 
   const executeAndValidate = useCallback(
-    (step: Step, body: ExecuteAndValidateStepRequest = {}) =>
+    (step: StepResponse, body: Partial<ExecuteAndValidateStepRequest> = {}) =>
       runOperation({ key: "execute-and-validate", stepID: step.id }, async () => {
-        const { data } = await callExecuteAndValidate(taskID ?? "", step.id, body);
+        const { data } = await api.stepWorkflow.executeAndValidate(
+          {
+            body: { prompt: "", timeout_seconds: 0, validation_timeout_seconds: 0, ...body },
+            stepID: step.id,
+            taskID: taskID ?? "",
+          },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describeExecuteAndValidateResult(data);
       }),
     [runOperation, taskID],
   );
 
   const validate = useCallback(
-    (step: Step, attempt: Attempt, body: ValidateAttemptRequest = {}) =>
+    (step: StepResponse, attempt: AttemptResponse, body: Partial<ValidateAttemptRequest> = {}) =>
       runOperation({ attemptID: attempt.id, key: "validate", stepID: step.id }, async () => {
-        const { data } = await callValidateAttempt(taskID ?? "", step.id, attempt.id, body);
+        const { data } = await api.validation.validate(
+          {
+            attemptID: attempt.id,
+            body: { checks: [], timeout_seconds: 0, ...body },
+            stepID: step.id,
+            taskID: taskID ?? "",
+          },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describeValidateResult(data);
       }),
     [runOperation, taskID],
   );
 
   const initializeCode = useCallback(
-    (step: Step, attempt: Attempt, body: InitializeCodeRequest = {}) =>
+    (step: StepResponse, attempt: AttemptResponse, body: Partial<InitializeCodeRequest> = {}) =>
       runOperation({ attemptID: attempt.id, key: "initialize-code", stepID: step.id }, async () => {
-        const { data } = await initializeAttemptCode(taskID ?? "", step.id, attempt.id, body);
+        const { data } = await api.codeInitialize.initialize(
+          {
+            attemptID: attempt.id,
+            body: { timeout_seconds: 0, work_dir: "", ...body },
+            stepID: step.id,
+            taskID: taskID ?? "",
+          },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describeInitializeResult(data);
       }),
     [runOperation, taskID],
   );
 
   const openRepairCycle = useCallback(
-    (step: Step) =>
+    (step: StepResponse) =>
       runOperation({ key: "open-repair-cycle", stepID: step.id }, async () => {
-        const { data } = await callOpenRepairCycle(taskID ?? "", step.id);
+        const { data } = await api.stepWorkflow.openRepairCycle(
+          { stepID: step.id, taskID: taskID ?? "" },
+          LONG_RUNNING_CALL_OPTIONS,
+        );
         return describeOpenRepairCycleResult(data);
       }),
     [runOperation, taskID],

@@ -6,8 +6,9 @@
  */
 import { describeConnectionError } from "@/components/api-connection-status";
 import { StatCardsGroup, type StatCardItem } from "@/components/stat-cards";
-import { useApiConnectionContext } from "@/lib/api/ApiConnectionContext";
-import type { HealthCheck, HealthResponse } from "@/lib/api";
+import type { Health, HealthCheck } from "@agentflow/api";
+
+import { useApiConnectionContext } from "@/lib/api-connection/ApiConnectionContext";
 
 /** 检查项名称到中文说明的映射，未知名称原样展示，不伪造含义 */
 const CHECK_LABELS: Record<string, string> = {
@@ -16,11 +17,11 @@ const CHECK_LABELS: Record<string, string> = {
 };
 
 /** 从错误响应中取出健康检查详情；不是健康检查响应时返回 undefined */
-function healthFromError(body: unknown): HealthResponse | undefined {
+function healthFromError(body: unknown): Health | undefined {
   if (typeof body !== "object" || body === null) return undefined;
-  const candidate = body as Partial<HealthResponse>;
+  const candidate = body as Partial<Health>;
   return candidate.status === "ok" || candidate.status === "degraded"
-    ? (candidate as HealthResponse)
+    ? (candidate as Health)
     : undefined;
 }
 
@@ -37,7 +38,7 @@ function checkItem(check: HealthCheck): StatCardItem {
 }
 
 /** 健康检查结果转成值卡片；没有结果时返回空数组，由加载与失败状态表达 */
-function healthItems(health: HealthResponse | undefined): StatCardItem[] {
+function healthItems(health: Health | undefined): StatCardItem[] {
   if (!health) return [];
   const healthy = health.status === "ok";
   return [

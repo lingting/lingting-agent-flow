@@ -9,7 +9,15 @@
  * `type/name` 与版本号在这里被明确映射为 `environment` / `environment_version`；
  * 基础环境（`base`）不能作为任务的语言环境。
  */
-import type { BuildStatus, Environment, EnvironmentVersion } from "@/lib/api";
+import type { EnvironmentResponse, EnvironmentVersionResponse } from "@agentflow/api";
+
+/**
+ * 构建状态的已知取值，与 Go 端 `domain.BuildStatus` 一一对应。
+ *
+ * SDK 把服务端枚举映射成 `string`（未知取值必须原样展示），因此这里只声明本页要展示的
+ * 取值集合，用于驱动标签表的完整性检查。
+ */
+export type BuildStatus = "pending" | "building" | "succeeded" | "failed" | "uncertain";
 
 /**
  * 构建状态的中文标签，取值与 Go 端 `domain.BuildStatus` 一一对应。
@@ -26,7 +34,12 @@ export const BUILD_STATUS_LABEL: Record<BuildStatus, string> = {
 
 /** 读取构建状态标签；未知取值原样展示 */
 export function buildStatusLabel(status: string): string {
-  return BUILD_STATUS_LABEL[status as BuildStatus] ?? status;
+  return isKnownBuildStatus(status) ? BUILD_STATUS_LABEL[status] : status;
+}
+
+/** 判断构建状态是否为前端已知取值 */
+function isKnownBuildStatus(status: string): status is BuildStatus {
+  return Object.hasOwn(BUILD_STATUS_LABEL, status);
 }
 
 /** 环境下拉的一项 */
@@ -43,28 +56,29 @@ export type VersionSelectOption = {
   value: string;
   label: string;
   disabled: boolean;
-  buildStatus: BuildStatus;
+  /** 服务端原始构建状态：未知取值原样保留，不映射成已知状态 */
+  buildStatus: string;
   usable: boolean;
   /** 不可用版本的诊断摘要 */
   errorSummary?: string;
 };
 
 /** 可用于任务创建的环境：任务配置只接受语言环境 */
-export function taskEnvironments(environments: Environment[]): Environment[] {
+export function taskEnvironments(environments: EnvironmentResponse[]): EnvironmentResponse[] {
   return environments.filter((environment) => environment.type === "language");
 }
 
 /** 环境的可用版本，顺序沿用服务端返回的版本号升序 */
-export function usableVersions(environment?: Environment): EnvironmentVersion[] {
+export function usableVersions(environment?: EnvironmentResponse): EnvironmentVersionResponse[] {
   if (!environment) return [];
   return environment.versions.filter((version) => version.usable);
 }
 
 /** 按名称查找语言环境 */
 export function findTaskEnvironment(
-  environments: Environment[],
+  environments: EnvironmentResponse[],
   name?: string,
-): Environment | undefined {
+): EnvironmentResponse | undefined {
   const trimmed = name?.trim();
   if (!trimmed) return undefined;
   return taskEnvironments(environments).find((environment) => environment.name === trimmed);
@@ -76,7 +90,9 @@ export function findTaskEnvironment(
  * 没有任何可用版本的环境仍然展示（让用户看到真实状态），但被禁用并给出原因：
  * 静默隐藏会让用户以为环境不存在，自动选中一个不可用版本则会制造必然失败的配置。
  */
-export function environmentSelectOptions(environments: Environment[]): EnvironmentSelectOption[] {
+export function environmentSelectOptions(
+  environments: EnvironmentResponse[],
+): EnvironmentSelectOption[] {
   return taskEnvironments(environments).map((environment) => {
     const usable = usableVersions(environment);
     const parts = [environment.name];
@@ -105,7 +121,7 @@ export function environmentSelectOptions(environments: Environment[]): Environme
 }
 
 /** 构造版本下拉选项；不可用版本展示构建状态与诊断摘要，但被禁用 */
-export function versionSelectOptions(environment?: Environment): VersionSelectOption[] {
+export function versionSelectOptions(environment?: EnvironmentResponse): VersionSelectOption[] {
   if (!environment) return [];
   return environment.versions.map((version) => {
     const label = [
@@ -141,7 +157,7 @@ export function resolveEnvironmentSelection(input: {
   /** 表单中的版本标签 */
   version?: string;
   /** 当前执行节点上的环境列表 */
-  environments: Environment[];
+  environments: EnvironmentResponse[];
   /** 环境查询是否已经成功完成 */
   loaded: boolean;
 }): EnvironmentSelectionResult {

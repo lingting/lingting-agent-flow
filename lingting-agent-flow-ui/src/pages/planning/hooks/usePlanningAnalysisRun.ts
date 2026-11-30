@@ -11,12 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  abandonPlanningSession,
-  retryPlanningAnalysis,
-  runPlanningAnalysis,
-  submitPlanningMessage,
-} from "@/lib/api";
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   describePlanningActionError,
   isBlankPlanningInput,
@@ -158,14 +153,22 @@ export function usePlanningAnalysisRun(options: {
         "submit",
         async (mark) => {
           const failures: string[] = [];
-          await submitPlanningMessage(trimmedSessionID, { content: value });
+          await api.planningSession.submitMessage({
+            body: { content: value },
+            sessionID: trimmedSessionID,
+          });
           persisted = true;
           failures.push(...(await refresh()));
           mark("analyze");
           const trimmedHostID = hostID?.trim();
-          await runPlanningAnalysis(
-            trimmedSessionID,
-            trimmedHostID ? { host_id: trimmedHostID } : {},
+          // 一轮分析包含两次模型调用，远超默认超时：不设客户端超时，也不传取消信号，
+          // 页面卸载不会中断仍在服务端执行的模型调用。
+          await api.planningAnalysis.analyze(
+            {
+              body: { host_id: trimmedHostID ?? "" },
+              sessionID: trimmedSessionID,
+            },
+            LONG_RUNNING_CALL_OPTIONS,
           );
           failures.push(...(await refresh()));
           return failures;
@@ -188,9 +191,13 @@ export function usePlanningAnalysisRun(options: {
     (hostID?: string) =>
       runAction("resume", async () => {
         const trimmedHostID = hostID?.trim();
-        await retryPlanningAnalysis(
-          trimmedSessionID,
-          trimmedHostID ? { host_id: trimmedHostID } : {},
+        // 与 /analysis 一样是长请求：同样不设客户端超时，也不由页面取消。
+        await api.planningAnalysis.retryAnalysis(
+          {
+            body: { content: "", host_id: trimmedHostID ?? "" },
+            sessionID: trimmedSessionID,
+          },
+          LONG_RUNNING_CALL_OPTIONS,
         );
         return refresh();
       }),
@@ -201,7 +208,7 @@ export function usePlanningAnalysisRun(options: {
   const abandon = useCallback(
     () =>
       runAction("abandon", async () => {
-        await abandonPlanningSession(trimmedSessionID);
+        await api.planningSession.abandon({ sessionID: trimmedSessionID });
         return refresh();
       }),
     [refresh, runAction, trimmedSessionID],

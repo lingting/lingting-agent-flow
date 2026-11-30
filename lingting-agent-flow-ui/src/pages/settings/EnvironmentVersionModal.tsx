@@ -8,13 +8,9 @@
 import { Alert, Flex, Input, Modal, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 
-import {
-  createEnvironmentVersion,
-  fetchEnvironmentDockerfile,
-  type Environment,
-  type EnvironmentVersion,
-  type Host,
-} from "@/lib/api";
+import type { EnvironmentResponse, EnvironmentVersionResponse, HostResponse } from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "@/lib/api-client";
 import {
   describeEnvironmentError,
   environmentWriteBlockedReason,
@@ -22,14 +18,14 @@ import {
 
 export type EnvironmentVersionModalProps = {
   /** 目标环境；为空时不打开对话框 */
-  environment?: Environment;
+  environment?: EnvironmentResponse;
   /** 编辑来源版本：读取它的 Dockerfile 作为新版本初始内容 */
-  source?: EnvironmentVersion;
+  source?: EnvironmentVersionResponse;
   /** 目标执行节点 */
-  host?: Host;
+  host?: HostResponse;
   onCancel: () => void;
   /** 新版本写入成功后回调，调用方据此重新读取真实持久化数据 */
-  onCreated: (version: EnvironmentVersion) => void;
+  onCreated: (version: EnvironmentVersionResponse) => void;
   open: boolean;
 };
 
@@ -62,7 +58,16 @@ export function EnvironmentVersionModal({
     setNotice(undefined);
     setParentVersion(source.parent_version ?? "");
     setLoading(true);
-    fetchEnvironmentDockerfile(hostID, environment.type, environment.name, source.number)
+    api.environmentWrite
+      .dockerfile(
+        {
+          environmentName: environment.name,
+          environmentType: environment.type,
+          host_id: hostID,
+          versionNumber: String(source.number),
+        },
+        LONG_RUNNING_CALL_OPTIONS,
+      )
       .then(({ data }) => {
         if (loadRef.current !== requestID) return;
         setContent(data.content);
@@ -92,11 +97,18 @@ export function EnvironmentVersionModal({
     setError(undefined);
     setNotice(undefined);
     try {
-      const { data } = await createEnvironmentVersion(environment.type, environment.name, {
-        dockerfile: content,
-        host_id: hostID,
-        parent_version: parentVersion.trim() || undefined,
-      });
+      const { data } = await api.environmentWrite.createVersion(
+        {
+          body: {
+            dockerfile: content,
+            host_id: hostID,
+            parent_version: parentVersion.trim() || undefined,
+          },
+          environmentName: environment.name,
+          environmentType: environment.type,
+        },
+        LONG_RUNNING_CALL_OPTIONS,
+      );
       setNotice(`已保存版本 ${data.version}（构建状态：${data.build_status}）`);
       onCreated(data);
     } catch (cause) {

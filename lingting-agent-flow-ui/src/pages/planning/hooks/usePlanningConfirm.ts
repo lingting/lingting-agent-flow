@@ -9,14 +9,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  confirmPlanningSession,
-  fetchProjectRequirements,
-  fetchRequirement,
-  type ConfirmPlanningSessionResponse,
-  type ConfirmedRequirement,
-  type ConfirmedTask,
-} from "@/lib/api";
+import type {
+  ConfirmRequirementResponse,
+  RequirementResponse,
+  RequirementTaskResponse,
+} from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import {
   describePlanningConfirmError,
   findSessionRequirement,
@@ -27,14 +26,14 @@ import {
 export type PlanningConfirmState =
   | { status: "idle" }
   | { status: "confirming" }
-  | { status: "succeeded"; result: ConfirmPlanningSessionResponse; refreshError?: string }
+  | { status: "succeeded"; result: ConfirmRequirementResponse; refreshError?: string }
   | { status: "failed"; error: PlanningErrorFacts; refreshError?: string };
 
 /** 已采纳结果的读取状态（用于恢复已确认会话） */
 export type PlanningAdoptedState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "ready"; requirement: ConfirmedRequirement; tasks: ConfirmedTask[] }
+  | { status: "ready"; requirement: RequirementResponse; tasks: RequirementTaskResponse[] }
   | { status: "error"; error: string };
 
 /** 把刷新失败列表拼成一句提示；没有失败时返回 undefined */
@@ -57,13 +56,13 @@ function describeAdoptedFailure(message: string): string {
 async function loadAdoptedRequirement(
   projectID: string,
   sessionID: string,
-): Promise<{ requirement: ConfirmedRequirement; tasks: ConfirmedTask[] }> {
-  const list = await fetchProjectRequirements(projectID);
+): Promise<{ requirement: RequirementResponse; tasks: RequirementTaskResponse[] }> {
+  const list = await api.requirement.listByProject({ projectID });
   const requirement = findSessionRequirement(list.data.records, sessionID);
   if (!requirement) {
     throw new Error("该项目需求列表中没有与该会话关联的需求");
   }
-  const detail = await fetchRequirement(requirement.id);
+  const detail = await api.requirement.detail({ requirementID: requirement.id });
   return { requirement: detail.data.requirement, tasks: detail.data.tasks };
 }
 
@@ -135,9 +134,9 @@ export function usePlanningConfirm(options: {
       runningRef.current = true;
       setState({ status: "confirming" });
       try {
-        const response = await confirmPlanningSession(trimmedSessionID, {
-          host_id: hostID?.trim() || undefined,
-          revision_id: revisionID,
+        const response = await api.requirement.confirm({
+          body: { host_id: hostID?.trim() ?? "", revision_id: revisionID },
+          sessionID: trimmedSessionID,
         });
         // 成功之后重新读取会话与方案版本：状态、采纳版本与需求都以服务端为准。
         const failures = await refresh();

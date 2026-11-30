@@ -12,7 +12,7 @@
 import { Alert, Flex, Space, Typography } from "antd";
 import { DictTag, LinkButton } from "lingting-react-ui";
 
-import type { Step } from "@/lib/api";
+import type { StepResponse } from "@agentflow/api";
 import {
   isKnownStepStatus,
   STEP_STATUS_DICT,
@@ -30,10 +30,10 @@ function StepRow({
   validationState,
   onSelect,
 }: {
-  step: Step;
+  step: StepResponse;
   selected: boolean;
   validationState?: string;
-  onSelect: (step: Step) => void;
+  onSelect: (step: StepResponse) => void;
 }) {
   const meta = stepStatusMeta(step.status);
   const times = stepTimeDisplay(step);
@@ -108,11 +108,11 @@ export function StepListPanel({
   onReload,
   onSelect,
 }: {
-  state: LoadState<Step[]>;
+  state: LoadState<StepResponse[]>;
   selectedStepID?: string;
   validationStates?: Record<string, string>;
   onReload: () => void;
-  onSelect: (step: Step) => void;
+  onSelect: (step: StepResponse) => void;
 }) {
   if (state.status === "idle") {
     return <Typography.Text type="secondary">请选择任务后查看计划步骤。</Typography.Text>;

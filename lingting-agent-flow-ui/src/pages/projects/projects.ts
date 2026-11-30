@@ -4,7 +4,12 @@
  * 这里只做纯函数转换：项目数据全部来自 `GET /api/v1/projects`，可用性、唯一性与
  * 归属校验都在服务端；前端不得自行补齐标识、猜测环境版本或把查询失败当成空列表。
  */
-import type { CreateProjectRequest, Host, Project, UpdateProjectRequest } from "@/lib/api";
+import type {
+  CreateProjectRequest,
+  HostResponse,
+  ProjectResponse,
+  UpdateProjectRequest,
+} from "@agentflow/api";
 
 /** 项目环境版本说明：空值表示使用当前可用版本，不等于某个具体版本 */
 export const PROJECT_VERSION_FALLBACK = "当前可用版本";
@@ -16,13 +21,13 @@ export const PROJECT_CACHES_FALLBACK = "未声明";
 export const PROJECT_DEFAULT_HOST_FALLBACK = "未设置";
 
 /** 返回项目环境的可读描述 */
-export function describeProjectEnvironment(project: Project): string {
+export function describeProjectEnvironment(project: ProjectResponse): string {
   const version = project.environment_version?.trim();
   return `${project.environment} · ${version && version.length > 0 ? version : PROJECT_VERSION_FALLBACK}`;
 }
 
 /** 返回缓存类型的可读描述 */
-export function describeProjectCaches(project: Project): string {
+export function describeProjectCaches(project: ProjectResponse): string {
   if (project.caches.length === 0) return PROJECT_CACHES_FALLBACK;
   return project.caches.join(", ");
 }
@@ -38,7 +43,7 @@ export function describeProjectDefaultHost(input: {
   /** 项目记录中的默认节点标识 */
   hostID?: string | null;
   /** 服务端返回的执行节点列表 */
-  hosts: Host[];
+  hosts: HostResponse[];
   /** 节点查询是否已经成功完成 */
   loaded: boolean;
 }): string {
@@ -53,7 +58,7 @@ export function describeProjectDefaultHost(input: {
 /** 判断项目记录的默认节点是否不在已加载的节点列表中 */
 export function isDefaultHostMissing(input: {
   hostID?: string | null;
-  hosts: Host[];
+  hosts: HostResponse[];
   loaded: boolean;
 }): boolean {
   const trimmed = input.hostID?.trim();
@@ -73,7 +78,7 @@ export type ProjectSelectOption = {
 };
 
 /** 构造项目下拉选项 */
-export function projectSelectOptions(projects: Project[]): ProjectSelectOption[] {
+export function projectSelectOptions(projects: ProjectResponse[]): ProjectSelectOption[] {
   return projects.map((project) => ({
     label: `${project.name}（${project.id}）`,
     value: project.id,
@@ -81,7 +86,10 @@ export function projectSelectOptions(projects: Project[]): ProjectSelectOption[]
 }
 
 /** 按标识查找项目 */
-export function findProject(projects: Project[], projectID?: string): Project | undefined {
+export function findProject(
+  projects: ProjectResponse[],
+  projectID?: string,
+): ProjectResponse | undefined {
   const trimmed = projectID?.trim();
   if (!trimmed) return undefined;
   return projects.find((project) => project.id === trimmed);
@@ -119,50 +127,39 @@ export function joinCacheTypes(caches?: string[]): string | undefined {
 
 /** 把表单值转换为新增项目请求体 */
 export function toCreateProjectRequest(values: ProjectFormValues): CreateProjectRequest {
-  const request: CreateProjectRequest = {
+  // 字段在 Go 端是非指针类型：省略与传零值等价，因此这里显式给空字符串 / 空数组，
+  // 不再删除 `undefined` 字段（删除后会被解码成同样的零值，只多一层隐式约定）。
+  return {
     base_branch: values.base_branch.trim(),
-    caches: splitCacheTypes(values.caches),
+    caches: splitCacheTypes(values.caches) ?? [],
+    default_host_id: values.default_host_id?.trim() ?? "",
     environment: values.environment.trim(),
-    environment_version: values.environment_version?.trim() || undefined,
+    environment_version: values.environment_version?.trim() ?? "",
     id: values.id.trim(),
     name: values.name.trim(),
     repository_url: values.repository_url.trim(),
-    work_dir: values.work_dir?.trim() || undefined,
-    // 不设置默认节点时省略该字段，由服务端落成 NULL，而不是空字符串。
-    default_host_id: values.default_host_id?.trim() || undefined,
+    work_dir: values.work_dir?.trim() ?? "",
   };
-  for (const key of Object.keys(request) as (keyof CreateProjectRequest)[]) {
-    if (request[key] === undefined) {
-      delete request[key];
-    }
-  }
-  return request;
 }
 
 /** 把表单值转换为整体更新请求体；项目标识不可修改 */
 export function toUpdateProjectRequest(values: ProjectFormValues): UpdateProjectRequest {
-  const request: UpdateProjectRequest = {
+  // 更新是整体替换：清空选择时提交空字符串，让后端把默认节点落成 NULL；省略字段与传零值
+  // 在服务端等价，因此不再删除 `undefined`。
+  return {
     base_branch: values.base_branch.trim(),
-    caches: splitCacheTypes(values.caches),
+    caches: splitCacheTypes(values.caches) ?? [],
+    default_host_id: values.default_host_id?.trim() ?? "",
     environment: values.environment.trim(),
-    environment_version: values.environment_version?.trim() || undefined,
+    environment_version: values.environment_version?.trim() ?? "",
     name: values.name.trim(),
     repository_url: values.repository_url.trim(),
-    work_dir: values.work_dir?.trim() || undefined,
-    // 更新是整体替换：清空选择时显式提交空字符串，让后端把默认节点落成 NULL，
-    // 而不是靠"字段缺失"表达保留旧值。
-    default_host_id: values.default_host_id?.trim() ?? "",
+    work_dir: values.work_dir?.trim() ?? "",
   };
-  for (const key of Object.keys(request) as (keyof UpdateProjectRequest)[]) {
-    if (request[key] === undefined) {
-      delete request[key];
-    }
-  }
-  return request;
 }
 
 /** 把项目记录转换为表单初值（编辑场景） */
-export function toProjectFormValues(project: Project): ProjectFormValues {
+export function toProjectFormValues(project: ProjectResponse): ProjectFormValues {
   return {
     base_branch: project.base_branch,
     caches: joinCacheTypes(project.caches),
@@ -178,7 +175,9 @@ export function toProjectFormValues(project: Project): ProjectFormValues {
 }
 
 /** 项目选择的校验结果：成功时给出可以提交的项目标识 */
-export type ProjectSelectionResult = { ok: true; project: Project } | { ok: false; error: string };
+export type ProjectSelectionResult =
+  | { ok: true; project: ProjectResponse }
+  | { ok: false; error: string };
 
 /**
  * 校验创建任务时的项目选择。
@@ -190,7 +189,7 @@ export function resolveProjectSelection(input: {
   /** 表单中的项目标识 */
   projectID?: string;
   /** 服务端返回的项目列表 */
-  projects: Project[];
+  projects: ProjectResponse[];
   /** 项目查询是否已经成功完成 */
   loaded: boolean;
 }): ProjectSelectionResult {

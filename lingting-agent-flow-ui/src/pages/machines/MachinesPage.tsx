@@ -11,7 +11,9 @@ import {
 } from "lingting-react-ui";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { ApiError, deleteHost, fetchHosts, type Host, validateHost } from "@/lib/api";
+import { ApiError, type HostResponse } from "@agentflow/api";
+
+import { api } from "@/lib/api-client";
 import { HostFormModal } from "@/pages/machines/HostFormModal";
 import { HostValidationPanel } from "@/pages/machines/HostValidationPanel";
 import { canDeleteHost, canRevalidate, canUseForRemoteTask } from "@/pages/machines/status";
@@ -50,9 +52,9 @@ function formatTime(value?: string): string {
  */
 export function MachinesPage() {
   const actionRef = useRef<ActionType>(null);
-  const [selected, setSelected] = useState<Host>();
+  const [selected, setSelected] = useState<HostResponse>();
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<Host>();
+  const [editing, setEditing] = useState<HostResponse>();
 
   const reload = useCallback(() => {
     // ProTable 的 reload 返回 Promise；这里不需要等待结果，失败由 request 内部提示。
@@ -60,14 +62,14 @@ export function MachinesPage() {
   }, []);
 
   /** 打开详情：展示列表返回的最新校验结果 */
-  const openDetail = useCallback((host: Host) => {
+  const openDetail = useCallback((host: HostResponse) => {
     setSelected(host);
   }, []);
 
   const handleRevalidate = useCallback(
-    async (host: Host) => {
+    async (host: HostResponse) => {
       try {
-        const { data } = await validateHost(host.id);
+        const { data } = await api.host.validate({ hostID: host.id });
         setSelected(data);
         reload();
       } catch (cause) {
@@ -78,9 +80,9 @@ export function MachinesPage() {
   );
 
   const handleDelete = useCallback(
-    async (host: Host) => {
+    async (host: HostResponse) => {
       try {
-        await deleteHost(host.id);
+        await api.host.delete({ hostID: host.id });
         if (selected?.id === host.id) setSelected(undefined);
         reload();
       } catch (cause) {
@@ -90,7 +92,7 @@ export function MachinesPage() {
     [reload, selected?.id],
   );
 
-  const columns = useMemo<ExTableColumn<Host & Record<string, unknown>>[]>(
+  const columns = useMemo<ExTableColumn<HostResponse & Record<string, unknown>>[]>(
     () => [
       {
         dataIndex: "name",
@@ -193,7 +195,7 @@ export function MachinesPage() {
    */
   const request = useCallback(async () => {
     try {
-      const { data } = await fetchHosts();
+      const { data } = await api.host.list();
       return { records: data.records, total: data.total };
     } catch (cause) {
       message.error(`加载执行节点失败：${describeError(cause)}`);
@@ -203,7 +205,7 @@ export function MachinesPage() {
 
   return (
     <Flex gap="middle" vertical style={{ width: "100%" }}>
-      <ExTable<Host & Record<string, unknown>>
+      <ExTable<HostResponse & Record<string, unknown>>
         actionRef={actionRef}
         columns={columns}
         locale={{ emptyText: "尚未配置执行节点" }}

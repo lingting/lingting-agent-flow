@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  ApiError,
-  TASKS_PATH,
-  taskCodeSaveVerifyPath,
-  verifyCodeSave,
-  type CodeSaveRecordView,
-  type CodeSaveVerifyResponse,
-} from "../../src/lib/api";
+import { ApiError, type CodeSaveRecordResponse, type CodeSaveVerifyResponse } from "@agentflow/api";
+
+import { LONG_RUNNING_CALL_OPTIONS, api } from "../../src/lib/api-client";
+
+/**
+ * 核验请求体的零值。
+ *
+ * 容器与工作区由服务端从记录与服务端默认值确定；Go 端字段是非指针类型，省略与传零值
+ * 等价，因此这里显式给出空字符串。
+ */
+const EMPTY_VERIFY_BODY = { container_id: "", work_dir: "" };
 import {
   acceptVerifyResponse,
   beginVerifyRequest,
@@ -41,7 +44,7 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 /** 核验响应中的记录视图样本，字段与 Go 端 `httpapi.CodeSaveRecordResponse` 一致 */
-function recordView(overrides: Partial<CodeSaveRecordView> = {}): CodeSaveRecordView {
+function recordView(overrides: Partial<CodeSaveRecordResponse> = {}): CodeSaveRecordResponse {
   return {
     commit_sha: "1".repeat(40),
     commit_status: "pending",
@@ -83,23 +86,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("核验路径构造", () => {
-  it("由任务代码保存路径派生核验动作路径", () => {
-    expect(taskCodeSaveVerifyPath("task-1", "record-1")).toBe(
-      `${TASKS_PATH}/task-1/code-saves/record-1/verify-code-save`,
-    );
-  });
+describe("核验路径", () => {
+  it("任务标识与记录标识都被 URL 编码", async () => {
+    const spy = vi.fn(async () => jsonResponse(verifyResponse()));
+    vi.stubGlobal("fetch", spy);
 
-  it("任务标识与记录标识都被 URL 编码", () => {
-    expect(taskCodeSaveVerifyPath("task 1", "record/1")).toBe(
-      `${TASKS_PATH}/task%201/code-saves/record%2F1/verify-code-save`,
+    await api.codeSaveVerify.verify(
+      { body: EMPTY_VERIFY_BODY, recordID: "record/1", taskID: "task 1" },
+      LONG_RUNNING_CALL_OPTIONS,
     );
-  });
 
-  it("空标识直接拒绝，不拼出会命中其他资源的路径", () => {
-    expect(() => taskCodeSaveVerifyPath("", "record-1")).toThrow();
-    expect(() => taskCodeSaveVerifyPath("task-1", "")).toThrow();
-    expect(() => taskCodeSaveVerifyPath("task-1", "   ")).toThrow();
+    const [target] = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(target).toBe("/api/v1/tasks/task%201/code-saves/record%2F1/verify-code-save");
   });
 });
 
@@ -108,16 +106,19 @@ describe("核验请求", () => {
     const spy = vi.fn(async () => jsonResponse(verifyResponse()));
     vi.stubGlobal("fetch", spy);
 
-    const { data, request } = await verifyCodeSave("task-1", "record-1");
+    const { data, request } = await api.codeSaveVerify.verify(
+      { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+      LONG_RUNNING_CALL_OPTIONS,
+    );
 
     expect(request).toEqual({
       method: "POST",
-      path: `${TASKS_PATH}/task-1/code-saves/record-1/verify-code-save`,
+      path: "/api/v1/tasks/task-1/code-saves/record-1/verify-code-save",
     });
     expect(spy).toHaveBeenCalledTimes(1);
     const [target, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
     // 容器与工作区由服务端确定：前端不猜测、不拼造，请求体固定为空对象。
-    expect(target).toBe(`${TASKS_PATH}/task-1/code-saves/record-1/verify-code-save`);
+    expect(target).toBe("/api/v1/tasks/task-1/code-saves/record-1/verify-code-save");
     expect(init.body).toBe("{}");
     expect(init.method).toBe("POST");
     expect(data.persisted).toBe(true);
@@ -128,7 +129,10 @@ describe("核验请求", () => {
     vi.stubGlobal("fetch", spy);
     vi.useFakeTimers();
     try {
-      await verifyCodeSave("task-1", "record-1");
+      await api.codeSaveVerify.verify(
+        { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      );
       vi.advanceTimersByTime(120_000);
     } finally {
       vi.useRealTimers();
@@ -147,11 +151,21 @@ describe("核验请求", () => {
       ),
     );
 
-    await expect(verifyCodeSave("task-1", "record-1")).rejects.toBeInstanceOf(ApiError);
-    await verifyCodeSave("task-1", "record-1").catch((cause: unknown) => {
-      expect((cause as ApiError).status).toBe(404);
-      expect(describeApiError(cause)).toBe("代码保存记录不存在: record-1");
-    });
+    await expect(
+      api.codeSaveVerify.verify(
+        { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      ),
+    ).rejects.toBeInstanceOf(ApiError);
+    await api.codeSaveVerify
+      .verify(
+        { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      )
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).status).toBe(404);
+        expect(describeApiError(cause)).toBe("代码保存记录不存在: record-1");
+      });
   });
 
   it("412 保留核验无法开始的真实原因", async () => {
@@ -165,11 +179,16 @@ describe("核验请求", () => {
       ),
     );
 
-    await verifyCodeSave("task-1", "record-1").catch((cause: unknown) => {
-      expect((cause as ApiError).status).toBe(412);
-      expect((cause as ApiError).kind).toBe("http");
-      expect(describeApiError(cause)).toContain("容器已删除");
-    });
+    await api.codeSaveVerify
+      .verify(
+        { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      )
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).status).toBe(412);
+        expect((cause as ApiError).kind).toBe("http");
+        expect(describeApiError(cause)).toContain("容器已删除");
+      });
   });
 
   it("网络中断只发出一次请求，不自动重发", async () => {
@@ -178,9 +197,14 @@ describe("核验请求", () => {
     });
     vi.stubGlobal("fetch", spy);
 
-    await verifyCodeSave("task-1", "record-1").catch((cause: unknown) => {
-      expect((cause as ApiError).kind).toBe("network");
-    });
+    await api.codeSaveVerify
+      .verify(
+        { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      )
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).kind).toBe("network");
+      });
 
     expect(spy).toHaveBeenCalledTimes(1);
   });
@@ -191,9 +215,14 @@ describe("核验请求", () => {
       vi.fn(async () => new Response("", { status: 200 })),
     );
 
-    await verifyCodeSave("task-1", "record-1").catch((cause: unknown) => {
-      expect((cause as ApiError).kind).toBe("invalid_response");
-    });
+    await api.codeSaveVerify
+      .verify(
+        { body: EMPTY_VERIFY_BODY, recordID: "record-1", taskID: "task-1" },
+        LONG_RUNNING_CALL_OPTIONS,
+      )
+      .catch((cause: unknown) => {
+        expect((cause as ApiError).kind).toBe("invalid_response");
+      });
   });
 });
 

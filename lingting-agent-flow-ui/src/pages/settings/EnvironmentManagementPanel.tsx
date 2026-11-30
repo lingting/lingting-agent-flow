@@ -10,7 +10,7 @@
 import { Flex, Select, Space, Tag, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { Environment, EnvironmentType } from "@/lib/api";
+import type { EnvironmentResponse } from "@agentflow/api";
 import { Button, type ExTableColumn, ExTable } from "lingting-react-ui";
 
 import { useEnvironments } from "@/pages/tasks/useEnvironments";
@@ -28,12 +28,12 @@ import {
 } from "@/pages/settings/settings-environments";
 
 /** 环境行：列表展示用，附带从服务端版本记录派生的统计 */
-type EnvironmentRow = Environment & Record<string, unknown>;
+type EnvironmentRow = EnvironmentResponse & Record<string, unknown>;
 
 export function EnvironmentManagementPanel() {
   const hosts = useEnvironmentHosts();
   const [hostID, setHostID] = useState<string>();
-  const [selected, setSelected] = useState<{ name: string; type: EnvironmentType }>();
+  const [selected, setSelected] = useState<{ name: string; type: string }>();
   const [initOpen, setInitOpen] = useState(false);
 
   /** 默认选中第一个执行节点：节点列表就绪后立即查询该节点上的环境，用户仍可切换 */
