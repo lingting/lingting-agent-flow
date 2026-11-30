@@ -62,9 +62,22 @@ func (b *builder) namedTypeRef(named *types.Named) (apikit.TypeRef, error) {
 	if packagePath == "time" && object.Name() == "Time" {
 		return apikit.TypeRef{Kind: apikit.KindTime, Package: packagePath, Name: object.Name()}, nil
 	}
+	// json.RawMessage 是 []byte 的具名类型，它在 Go 侧不表达内部结构。
+	//
+	// 这类字段必须由 APITypeOverrides 显式指向真实类型：静默退化成 unknown / any 会让
+	// 调用方失去类型信息，也掩盖了"接口契约没有被表达"这一事实。
+	if packagePath == "encoding/json" && object.Name() == "RawMessage" {
+		return apikit.TypeRef{}, fmt.Errorf("类型 json.RawMessage 需要在 APITypeOverrides 中声明真实类型")
+	}
 	switch underlying := named.Underlying().(type) {
 	case *types.Basic:
 		// 字符串别名与枚举按底层字符串处理，不生成品牌类型。
+		//
+		// 数值与布尔别名不在此列：TypeScript 侧无法区分"字符串枚举"与"数值枚举"，把
+		// int64 别名映射成 number 会掩盖"这其实是另一个类型"的事实，因此显式失败。
+		if underlying.Info()&types.IsString == 0 {
+			return apikit.TypeRef{}, fmt.Errorf("类型 %s 不是字符串型别名，无法映射", object.Name())
+		}
 		return apikit.TypeRef{Kind: apikit.KindNamed, Package: packagePath, Name: object.Name()}, nil
 	case *types.Struct:
 		if err := b.collectType(named); err != nil {
@@ -94,30 +107,90 @@ func (b *builder) collectType(named *types.Named) error {
 	if !ok {
 		return nil
 	}
-	fields := make([]apikit.Field, 0, structType.NumFields())
-	for index := 0; index < structType.NumFields(); index++ {
-		variable := structType.Field(index)
-		jsonName, options, ok := jsonField(structType.Tag(index))
-		if !ok {
-			continue
-		}
-		if _, err := b.typeRef(variable.Type()); err != nil {
-			return fmt.Errorf("字段 %s.%s: %w", object.Name(), variable.Name(), err)
-		}
-		field := apikit.Field{
-			Name:     variable.Name(),
-			JSONName: jsonName,
-			GoType:   goTypeText(variable.Type()),
-			Options:  options,
-			Pointer:  isPointer(variable.Type()),
-			Optional: optionalField(variable.Type(), options),
-			Embedded: isDomainType(variable.Type()),
-		}
-		b.noteOmitemptyWarning(key, field, variable.Type())
-		fields = append(fields, field)
+	fields, err := b.structFields(object.Name(), structType)
+	if err != nil {
+		return fmt.Errorf("类型 %s: %w", object.Name(), err)
 	}
 	b.types[key] = apikit.Type{Package: key.pkg, Name: key.name, Fields: fields}
 	return nil
+}
+
+// fieldSource 是一个字段的取值来源与标签名。
+type fieldSource struct {
+	// tag 是标签名：json、query 或 header。
+	tag string
+	// name 是该来源下的对外字段名。
+	name string
+	// options 是标签中的选项原文。
+	options string
+}
+
+// structFields 按来源标签展开结构体的对外字段。
+//
+// 请求体按 json 标签，查询参数与请求头按 query / header 标签：同一个结构在不同参数来源下
+// 的对外字段集合不同，只读 json 标签会让 Query[T] 的字段完全丢失。
+func (b *builder) structFields(owner string, structType *types.Struct) ([]apikit.Field, error) {
+	fields := make([]apikit.Field, 0, structType.NumFields())
+	for index := 0; index < structType.NumFields(); index++ {
+		variable := structType.Field(index)
+		source, ok := fieldSourceOf(structType.Tag(index))
+		if !ok {
+			continue
+		}
+		ref, err := b.fieldTypeRef(owner, variable)
+		if err != nil {
+			return nil, fmt.Errorf("字段 %s: %w", variable.Name(), err)
+		}
+		field := apikit.Field{
+			Name:     variable.Name(),
+			JSONName: source.name,
+			GoType:   goTypeText(variable.Type()),
+			Type:     ref,
+			Options:  source.options,
+			Source:   source.tag,
+			Pointer:  isPointer(variable.Type()),
+			Optional: optionalField(variable.Type(), source.options),
+			Embedded: isDomainType(variable.Type()),
+		}
+		b.noteOmitemptyWarning(owner, variable, field)
+		fields = append(fields, field)
+	}
+	return fields, nil
+}
+
+// fieldSourceOf 返回字段的取值来源；没有对外标签或显式排除时返回 false。
+//
+// 优先级固定为 json、query、header：请求体字段不写 query / header 标签，查询参数与请求头
+// 字段不写 json 标签，三者不会同时出现。
+func fieldSourceOf(tag string) (fieldSource, bool) {
+	for _, name := range fieldTagOrder {
+		value, ok := reflect.StructTag(tag).Lookup(name)
+		if !ok {
+			continue
+		}
+		parsed, ok := parseFieldTag(value)
+		if !ok {
+			return fieldSource{}, false
+		}
+		parsed.tag = name
+		return parsed, true
+	}
+	return fieldSource{}, false
+}
+
+// fieldTagOrder 是字段标签的识别顺序。
+var fieldTagOrder = []string{"json", "query", "header"}
+
+// parseFieldTag 解析一个字段标签值。
+//
+// 空名与 "-" 表示不参与对外契约；选项按逗号切分后原样保留。
+func parseFieldTag(value string) (fieldSource, bool) {
+	parts := strings.Split(value, ",")
+	name := strings.TrimSpace(parts[0])
+	if name == "-" {
+		return fieldSource{}, false
+	}
+	return fieldSource{name: name, options: strings.Join(parts[1:], ",")}, true
 }
 
 // fieldsOf 返回已展开类型的字段列表。
@@ -138,13 +211,13 @@ func (b *builder) fieldsOf(target types.Type) ([]apikit.Field, bool) {
 //
 // encoding/json 不省略零值结构体，因此 time.Time 一类的非指针字段即使写了 omitempty
 // 也总是出现在响应里：这类字段在 IR 中记为必填，并留下一条告警。
-func (b *builder) noteOmitemptyWarning(key typeKey, field apikit.Field, target types.Type) {
-	if !strings.Contains(field.Options, "omitempty") || field.Pointer || zeroOmittable(target) {
+func (b *builder) noteOmitemptyWarning(owner string, variable *types.Var, field apikit.Field) {
+	if !strings.Contains(field.Options, "omitempty") || field.Pointer || zeroOmittable(variable.Type()) {
 		return
 	}
 	b.warnings = append(b.warnings, fmt.Sprintf(
 		"%s.%s 是 %s 且带 omitempty：encoding/json 不会省略零值，IR 记为必填",
-		key.name, field.Name, field.GoType,
+		owner, field.Name, field.GoType,
 	))
 }
 
@@ -163,22 +236,6 @@ func goTypeText(target types.Type) string {
 	return types.TypeString(target, func(pkg *types.Package) string {
 		return pkg.Name()
 	})
-}
-
-// jsonField 解析结构体字段的 JSON 契约。
-//
-// 没有 json 标签的字段不属于对外契约；json:"-" 表示显式排除。
-func jsonField(tag string) (string, string, bool) {
-	value, ok := reflect.StructTag(tag).Lookup("json")
-	if !ok {
-		return "", "", false
-	}
-	parts := strings.Split(value, ",")
-	name := strings.TrimSpace(parts[0])
-	if name == "-" {
-		return "", "", false
-	}
-	return name, strings.Join(parts[1:], ","), true
 }
 
 // isPointer 判断类型是否为指针。

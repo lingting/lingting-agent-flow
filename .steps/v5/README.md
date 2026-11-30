@@ -4,7 +4,8 @@
 > 本文件是 V5 的唯一版本级来源；需求细节只引用，不复制；不含排期、工期与天次。
 > 当前状态：s0 已通过；`s0/p2.md`（契约与运行时骨架）、`s0/p3.md`（响应与错误适配收口）、`s0/p4.md`（SSE 类型化
 > 迁移）、`s0/p5.md`（只读接口批次）、`s0/p6.md`（资源写路径与任务执行批次）、`s0/p7.md`（环境 / 规划 / 需求 /
-> 项目执行批次）已实现。s0 路线裁决见 `s0/p1.md` 与 `s0/p1_决策1.md`（D1–D7）。
+> 项目执行批次）、`s0/p8.md`（TypeScript SDK 生成）已实现。s0 路线裁决见 `s0/p1.md` 与
+> `s0/p1_决策1.md`（D1–D7）。
 
 ## 1. 作用与交付终点
 
@@ -72,6 +73,7 @@ Web 模块调用生成入口 / 前端只使用 SDK
 - [x] **s0/p5 只读接口批次** —— 14 条纯 GET 路径（health / system/info / settings/config、overview 四条、事件时间线、执行记录读六条）迁入类型化路由；`apikit` 新增 200/503 探针响应 `Probe[T]` 与 IR `StatusProbe`；查询参数改由 `Query[T]` 标记结构体表达，缺省值与范围校验留在 Handler。〔验收见 [`s0/p5.md`](s0/p5.md) §6〕
 - [x] **s0/p6 资源写路径与任务执行批次** —— 31 条路径（角色/项目/节点 6 条 + 任务链路 25 条）迁入类型化路由；`apikit` 新增固定 200 的 `Success[T]` 与受限执行结论错误 `Failed` / `NotPersisted`，`operation_result` 收口为类型化错误载荷；旧路由表剩 27 条、生成路由 57 条。〔验收见 [`s0/p6.md`](s0/p6.md) §6〕
 - [x] **s0/p7 环境 / 规划 / 需求 / 项目执行批次** —— 27 条路径（环境 9 + 规划 11 + 需求 3 + 项目执行 4）迁入类型化路由；`apikit` 新增封闭结论码 `Concluded` 与固定 400 的 `InvalidRequest`，依赖缺失的 503 可声明专用错误码；旧路由表清空，生成路由 87 条与 `p0.md` 的 87 次方法注册对齐。〔验收见 [`s0/p7.md`](s0/p7.md) §6〕
+- [x] **s0/p8 TypeScript SDK 生成** —— `internal/apigen` 新增 TS Builder，同一份 IR 产出 `packages/sdk-ts`（类型、方法、SSE 入口、生成清单）；`apikit.Field` 增加类型引用与取值来源，`Query[T]` 字段进入 IR；3 处 `json.RawMessage` 由 `APITypeOverrides()` 指向真实 domain 类型，未声明覆盖即生成失败；前端以 `workspace:*` 引用 `@agentflow/api`，`make gen-check` 可检出产物与源码不一致。〔验收见 [`s0/p8.md`](s0/p8.md) §6〕
 
 口径：
 

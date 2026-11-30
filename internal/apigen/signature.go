@@ -137,9 +137,51 @@ func (b *builder) buildParam(method handlerMethod, variable *types.Var) (apikit.
 				fmt.Sprintf("参数 %s 的类型 %s 没有解析出字段", variable.Name(), typeRef.Name),
 			)}
 		}
-		param.Fields = fields
+		param.Fields = fieldsOfSource(fields, source)
+		if len(param.Fields) == 0 {
+			return apikit.Param{}, []diagnostic{b.problem(
+				method,
+				"参数结构体",
+				fmt.Sprintf(
+					"参数 %s 的类型 %s 没有带 %s 标签的字段",
+					variable.Name(),
+					typeRef.Name,
+					fieldTagFor(source),
+				),
+			)}
+		}
 	}
 	return param, nil
+}
+
+// fieldsOfSource 返回属于指定参数来源的字段。
+//
+// 同一个结构可能同时带多种标签（例如带 json 与 query），参数来源决定哪一组是对外契约：
+// Body 只取 json 字段，Query 只取 query 字段，Header 只取 header 字段。
+func fieldsOfSource(fields []apikit.Field, source apikit.ParamSource) []apikit.Field {
+	tag := fieldTagFor(source)
+	if tag == "" {
+		return fields
+	}
+	selected := make([]apikit.Field, 0, len(fields))
+	for _, field := range fields {
+		if field.Source == tag {
+			selected = append(selected, field)
+		}
+	}
+	return selected
+}
+
+// fieldTagFor 返回参数来源对应的字段标签名。
+func fieldTagFor(source apikit.ParamSource) string {
+	switch source {
+	case apikit.SourceQuery:
+		return "query"
+	case apikit.SourceHeader:
+		return "header"
+	default:
+		return "json"
+	}
 }
 
 // buildResponse 解析返回值。

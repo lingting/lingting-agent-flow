@@ -17,6 +17,9 @@ importers:
 
   .:
     dependencies:
+      '@agentflow/api':
+        specifier: workspace:*
+        version: link:../packages/sdk-ts
       '@ant-design/cssinjs':
         specifier: ^2.1.2
         version: 2.1.2(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
@@ -101,7 +104,13 @@ importers:
         version: 0.2.6(@types/node@22.13.17)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(jiti@2.7.0)(typescript@5.9.3)
       vitest:
         specifier: 4.1.10
-        version: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(vitest@4.1.10))(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
+        version: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
+
+  ../packages/sdk-ts:
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
 
 packages:
 
@@ -4134,7 +4143,7 @@ snapshots:
       '@testing-library/dom': 10.4.2
       '@testing-library/user-event': 14.6.8(@testing-library/dom@10.4.2)
       '@vitest/browser': 4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(vitest@4.1.10)
-      vitest: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(vitest@4.1.10))(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
+      vitest: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -4150,7 +4159,7 @@ snapshots:
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(vitest@4.1.10))(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
+      vitest: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
       ws: 8.22.0
     transitivePeerDependencies:
       - bufferutil
@@ -5386,7 +5395,7 @@ snapshots:
       oxfmt: 0.60.0(vite-plus@0.2.6(@types/node@22.13.17)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(jiti@2.7.0)(typescript@5.9.3))
       oxlint: 1.75.0(oxlint-tsgolint@7.0.2001)(vite-plus@0.2.6(@types/node@22.13.17)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(jiti@2.7.0)(typescript@5.9.3))
       oxlint-tsgolint: 7.0.2001
-      vitest: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(vitest@4.1.10))(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
+      vitest: 4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))
     optionalDependencies:
       '@voidzero-dev/vite-plus-darwin-arm64': 0.2.6
       '@voidzero-dev/vite-plus-darwin-x64': 0.2.6
@@ -5427,7 +5436,7 @@ snapshots:
       - vite
       - yaml
 
-  vitest@4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))(vitest@4.1.10))(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3)):
+  vitest@4.1.10(@types/node@22.13.17)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3)):
     dependencies:
       '@vitest/expect': 4.1.10
       '@vitest/mocker': 4.1.10(@voidzero-dev/vite-plus-core@0.2.6(@types/node@22.13.17)(jiti@2.7.0)(typescript@5.9.3))

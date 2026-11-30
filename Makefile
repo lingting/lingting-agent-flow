@@ -1,4 +1,4 @@
-.PHONY: gen fmt fmt-check vet test test-cases test-real test-runner build release release-dist release-verify release-notes run web-install web-build web-dev web-verify serve clean check
+.PHONY: gen gen-check fmt fmt-check vet test test-cases test-real test-runner build release release-dist release-verify release-notes run web-install web-build web-dev web-verify serve clean check
 
 VERSION ?= dev
 # 开发构建使用短提交便于阅读；正式发布制品中的提交由 cmd/agentflow-release 写入完整 SHA。
@@ -42,12 +42,19 @@ SOURCE_WORKFLOW ?=
 SOURCE_RUN_ID ?=
 ATTESTATION_PROVIDER ?=
 
-# gen 生成类型化路由注册代码。
+# gen 生成类型化 API 的两份产物：Go 路由注册代码与 TypeScript SDK。
 #
-# 生成物不入库（D4），因此构建、格式化与静态检查都必须先生成：packages/ 下的生成包
-# 不存在时 go build / go vet / gofmt 都会失败。
+# 生成物不入库（D4），因此构建、格式化、静态检查与前端依赖安装都必须先生成：packages/ 下的
+# 生成包不存在时 go build / go vet / gofmt 与 pnpm install 都会失败。
 gen:
 	go run ./cmd/agentflow-gen
+
+# gen-check 核对磁盘上的生成物与当前源码是否一致：不一致即失败，不写盘。
+#
+# 产物不入库，因此不存在"源码已改、生成未更新"的静默状态；门禁只需证明当前源码能重新
+# 产出当前产物（p1.md §11.3 的等价方式）。
+gen-check:
+	go run ./cmd/agentflow-gen -check
 
 fmt: gen
 	gofmt -w cmd internal tests packages
@@ -77,7 +84,9 @@ test-cases: $(TEST_CASES_PREREQUISITES)
 test-real: test-runner
 	bash .github/scripts/run-cases.sh --kind real --artifact-dir "$(TEST_ARTIFACT_ROOT)" --parallel 1
 # web-install 按锁文件安装前端依赖，保证与 pnpm-lock.yaml 一致。
-web-install:
+#
+# 前置 gen：前端以 workspace 依赖引用 packages/sdk-ts，成员目录缺失时 pnpm 会直接报错。
+web-install: gen
 	cd lingting-agent-flow-ui && pnpm install --frozen-lockfile
 
 # web-build 执行前端生产构建，产物写入 internal/webui/dist 供 go:embed 使用。

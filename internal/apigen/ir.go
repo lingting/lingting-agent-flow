@@ -23,15 +23,21 @@ type builder struct {
 	types map[typeKey]apikit.Type
 	// warnings 是生成期告警（不阻断生成）。
 	warnings []string
+	// overrides 是字段类型覆盖：类型名.字段名 → 真实类型引用。
+	overrides map[string]apikit.TypeRef
+	// usedOverrides 记录被真正命中的覆盖键，用于发现失效声明。
+	usedOverrides map[string]struct{}
 }
 
 // newBuilder 构造生成器状态。
 func newBuilder(root string, loaded *packages.Package) *builder {
 	return &builder{
-		root:   root,
-		loaded: loaded,
-		fset:   loaded.Fset,
-		types:  make(map[typeKey]apikit.Type),
+		root:          root,
+		loaded:        loaded,
+		fset:          loaded.Fset,
+		types:         make(map[typeKey]apikit.Type),
+		overrides:     make(map[string]apikit.TypeRef),
+		usedOverrides: make(map[string]struct{}),
 	}
 }
 
@@ -51,6 +57,14 @@ func Build(root string) (apikit.API, []string, []diagnostic, error) {
 func buildAPI(root string, loaded *packages.Package) (apikit.API, []string, []diagnostic, error) {
 	methods, problems := Scan(root, loaded)
 	builder := newBuilder(root, loaded)
+	// 覆盖声明先解析：字段展开时要按 "类型名.字段名" 查表，把不可映射字段指向真实类型。
+	declaredOverrides, overrideProblems := builder.extractTypeOverrides()
+	problems = append(problems, overrideProblems...)
+	if len(overrideProblems) == 0 {
+		resolved, resolveProblems := builder.resolveOverrides(declaredOverrides)
+		problems = append(problems, resolveProblems...)
+		builder.overrides = resolved
+	}
 	routes := make([]apikit.Route, 0, len(methods))
 	declared := make(map[string]handlerMethod, len(methods))
 	for _, method := range methods {
@@ -73,6 +87,7 @@ func buildAPI(root string, loaded *packages.Package) (apikit.API, []string, []di
 	sort.Slice(routes, func(left, right int) bool {
 		return routes[left].ID < routes[right].ID
 	})
+	problems = append(problems, builder.unusedOverrideProblems()...)
 	// 错误映射表是全局的：与路由不同，它保持声明顺序（顺序即匹配顺序）。
 	rules, ruleProblems := builder.extractErrorRules()
 	problems = append(problems, ruleProblems...)

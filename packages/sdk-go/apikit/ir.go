@@ -124,16 +124,26 @@ type Type struct {
 	Fields []Field
 }
 
-// Field 是类型字段的 JSON 契约。
+// Field 是类型字段的对外契约。
+//
+// 同一结构在不同参数来源下的对外名字与含义不同：请求体字段按 json 标签，查询参数与请求头
+// 参数按 query / header 标签。Source 记录字段属于哪一种，JSONName 记录它在该来源下的名字。
 type Field struct {
 	// Name 是 Go 字段名。
 	Name string
-	// JSONName 是 JSON 字段名。
+	// JSONName 是对外字段名：请求体字段是 JSON 名，查询参数与请求头字段是标签名。
 	JSONName string
 	// GoType 是字段的 Go 类型原文，例如 time.Time、[]string、*string。
 	GoType string
-	// Options 是 JSON 标签中的选项原文，例如 omitempty。
+	// Type 是字段的准确类型引用。
+	//
+	// 没有它，TypeScript Builder 只能解析 GoType 字符串；字符串解析无法区分具名类型与基础
+	// 类型，也无法展开容器元素，属于 p1.md §5.3 明令禁止的猜测。
+	Type TypeRef
+	// Options 是标签中的选项原文，例如 omitempty。
 	Options string
+	// Source 是字段的取值来源：json、query 或 header。
+	Source string
 	// Pointer 表示字段是指针。
 	Pointer bool
 	// Optional 表示字段可以被省略（指针 + omitempty 或零值 + omitempty）。

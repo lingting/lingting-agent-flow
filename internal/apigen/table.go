@@ -91,6 +91,14 @@ func (b *builder) findErrorTable() (*ast.FuncDecl, string) {
 
 // errorTableCall 在函数体内找到 apikit.NewErrorTable 的调用。
 func errorTableCall(info *types.Info, body *ast.BlockStmt) *ast.CallExpr {
+	return errorTableCallNamed(info, body, errorTableFunction)
+}
+
+// errorTableCallNamed 在函数体内找到指定名字的 apikit 包函数调用。
+//
+// 错误映射表与类型覆盖表共用同一段查找逻辑：两者的声明形态都是"函数体内只调用一次
+// apikit 的构造函数，参数是规则字面量"，因此不需要第二套 AST 遍历。
+func errorTableCallNamed(info *types.Info, body *ast.BlockStmt, functionName string) *ast.CallExpr {
 	if body == nil {
 		return nil
 	}
@@ -111,7 +119,7 @@ func errorTableCall(info *types.Info, body *ast.BlockStmt) *ast.CallExpr {
 		if !ok || object.Pkg() == nil {
 			return true
 		}
-		if object.Pkg().Path() == markerPackage && object.Name() == errorTableFunction {
+		if object.Pkg().Path() == markerPackage && object.Name() == functionName {
 			found = call
 			return false
 		}

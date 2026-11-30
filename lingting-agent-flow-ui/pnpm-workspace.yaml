@@ -1,3 +1,7 @@
+# pnpm workspace：前端工程与仓库内生成的 TypeScript SDK 共用一套依赖解析。
+#
+# SDK 包位于 ../packages/sdk-ts（生成物不入库，先跑 `make gen`），
+# 前端通过 `"@agentflow/api": "workspace:*"` 引用。
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@0.2.6
   vite-plus: 0.2.6
@@ -8,6 +12,8 @@ peerDependencyRules:
     - vite
   allowedVersions:
     vite: "*"
+packages:
+  - '../packages/sdk-ts'
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
