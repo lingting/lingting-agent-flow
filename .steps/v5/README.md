@@ -5,7 +5,7 @@
 > 当前状态：s0 已通过；`s0/p2.md`（契约与运行时骨架）、`s0/p3.md`（响应与错误适配收口）、`s0/p4.md`（SSE 类型化
 > 迁移）、`s0/p5.md`（只读接口批次）、`s0/p6.md`（资源写路径与任务执行批次）、`s0/p7.md`（环境 / 规划 / 需求 /
 > 项目执行批次）、`s0/p8.md`（TypeScript SDK 生成）、`s0/p9.md`（前端全量迁移与手写 API 定义删除）、
-> `s0/p10.md`（旧定义清理、生成门禁收口与文档同步）
+> `s0/p10.md`（旧定义清理、生成门禁收口与文档同步）、`s0/p11.md`（s0 收口验收与生成器用例补齐）
 > 已实现。s0 路线裁决见 `s0/p1.md` 与 `s0/p1_决策1.md`（D1–D7）。
 
 ## 1. 作用与交付终点
@@ -70,13 +70,14 @@ Web 模块调用生成入口 / 前端只使用 SDK
 
 ## 3. 进度表
 
-- [ ] **s0 门禁：现状基线与技术路线** —— 核实后端 74 条路径模式 / 87 次方法注册 / 87 个 `(w, r)` 处理函数、DTO 与特殊 HTTP 行为，以及前端 124 个类型、73 条路径与 76 处调用；裁决类型化签名、参数标记、错误映射、SSE 协议、IR 与 TS 映射、生成接入方式；只产出结论与方案，不写业务代码。〔验收见 [`s0/p0.md`](s0/p0.md) §6〕
+- [x] **s0 门禁：现状基线与技术路线** —— 核实后端 74 条路径模式 / 87 次方法注册 / 87 个 `(w, r)` 处理函数、DTO 与特殊 HTTP 行为，以及前端 124 个类型、73 条路径与 76 处调用；裁决类型化签名、参数标记、错误映射、SSE 协议、IR 与 TS 映射、生成接入方式；只产出结论与方案，不写业务代码。〔验收见 [`s0/p0.md`](s0/p0.md) §6〕
 - [x] **s0/p5 只读接口批次** —— 14 条纯 GET 路径（health / system/info / settings/config、overview 四条、事件时间线、执行记录读六条）迁入类型化路由；`apikit` 新增 200/503 探针响应 `Probe[T]` 与 IR `StatusProbe`；查询参数改由 `Query[T]` 标记结构体表达，缺省值与范围校验留在 Handler。〔验收见 [`s0/p5.md`](s0/p5.md) §6〕
 - [x] **s0/p6 资源写路径与任务执行批次** —— 31 条路径（角色/项目/节点 6 条 + 任务链路 25 条）迁入类型化路由；`apikit` 新增固定 200 的 `Success[T]` 与受限执行结论错误 `Failed` / `NotPersisted`，`operation_result` 收口为类型化错误载荷；旧路由表剩 27 条、生成路由 57 条。〔验收见 [`s0/p6.md`](s0/p6.md) §6〕
 - [x] **s0/p7 环境 / 规划 / 需求 / 项目执行批次** —— 27 条路径（环境 9 + 规划 11 + 需求 3 + 项目执行 4）迁入类型化路由；`apikit` 新增封闭结论码 `Concluded` 与固定 400 的 `InvalidRequest`，依赖缺失的 503 可声明专用错误码；旧路由表清空，生成路由 87 条与 `p0.md` 的 87 次方法注册对齐。〔验收见 [`s0/p7.md`](s0/p7.md) §6〕
 - [x] **s0/p8 TypeScript SDK 生成** —— `internal/apigen` 新增 TS Builder，同一份 IR 产出 `packages/sdk-ts`（类型、方法、SSE 入口、生成清单）；`apikit.Field` 增加类型引用与取值来源，`Query[T]` 字段进入 IR；3 处 `json.RawMessage` 由 `APITypeOverrides()` 指向真实 domain 类型，未声明覆盖即生成失败；前端以 `workspace:*` 引用 `@agentflow/api`，`make gen-check` 可检出产物与源码不一致。〔验收见 [`s0/p8.md`](s0/p8.md) §6〕
 - [x] **s0/p9 前端全量迁移与手写 API 定义删除** —— 87 个 `src/` 文件改从 `@agentflow/api` 取接口与类型；`src/lib/api/` 9 个文件（4851 行）全部删除，连接状态模块迁出到 `src/lib/api-connection/`；服务端枚举在消费模块内以"已知取值联合 + 未知取值原样展示"表达；15 处长耗时调用显式传 `LONG_RUNNING_CALL_OPTIONS`，SSE 改走 `api.eventStream.streamTaskEvents`；`tsc --noEmit`、`vp lint` 与前端生产构建通过。〔验收见 [`s0/p9.md`](s0/p9.md) §6〕
 - [x] **s0/p10 旧定义清理、生成门禁收口与文档同步** —— 删除 `Deps.Shutdown`、`httpapi.ErrorResponse` / `ErrorBody`、`writeError`、13 个 `Code*` 别名与 `requestid.go` 转发层；`tests/unit/httpapi` 新增集中构造器把 `NewHandlers` → `apiroutes.Register` → `NewHandler` 接起来（旧路由表清空后用例此前全部落在 404 兜底）；`make check` 纳入 `gen-check`，CI 的 8 个构建类 Job 全部前置 `make gen`；`docs/{frontend,http-api,workspace,development}.md` 同步为已实现能力。〔验收见 [`s0/p10.md`](s0/p10.md) §6〕
+- [x] **s0/p11 s0 收口验收与生成器用例补齐** —— 运行 `unit` 类别取得 p10 交接的真实通过率并修掉 11 条未通过：`apikit.Rule.matches` 的 `errors.As` 目标改为 `**T`（此前类型规则遇到 `*app.EnvironmentInitError` 必然 panic）、错误表把 `execution_not_persisted` 整组排到宽泛包装哨兵之前、`operation_result` 断言改为重新序列化后解码到具体类型、环境版本集合的 405 拆成只读装配 503 与写装配 405 两条用例；新增 `tests/unit/apigen`（27 条）覆盖 DSL 扫描、签名与占位符、响应标记、类型映射、错误表与生成确定性，补上 `p1.md` §12 的测试落点。〔验收见 [`s0/p11.md`](s0/p11.md) §6〕
 
 口径：
 

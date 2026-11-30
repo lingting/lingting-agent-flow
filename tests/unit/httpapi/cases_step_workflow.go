@@ -319,6 +319,30 @@ func repairCycleEligibilityPath(taskID, stepID string) string {
 	return httpapi.PathTasks + "/" + taskID + "/steps/" + stepID + "/repair-cycle-eligibility"
 }
 
+// operationResultFacts 把错误响应里的 operation_result 还原成具体载荷类型。
+//
+// 响应是经 JSON 往返得到的，反序列化到 apikit.ErrorResponse 的 OperationResult（any）只会
+// 得到 map[string]any，永远不是结构体指针。断言"载荷就是这个类型"必须把该字段重新序列化
+// 再解码到目标类型：这样既保留字段级断言，也不会退化成对 map 的松散比较。
+func operationResultFacts(
+	t *testrunner.Context,
+	response apikit.ErrorResponse,
+) *httpapi.ExecuteAndValidateStepResponse {
+	t.Helper()
+	if response.OperationResult == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(response.OperationResult)
+	if err != nil {
+		t.Fatalf("重新序列化 operation_result 失败: %v", err)
+	}
+	facts := &httpapi.ExecuteAndValidateStepResponse{}
+	if err := json.Unmarshal(encoded, facts); err != nil {
+		t.Fatalf("operation_result 不是 ExecuteAndValidateStepResponse: %v", err)
+	}
+	return facts
+}
+
 // get 发送一次只读请求。
 func (f *workflowAPIFixture) get(t *testrunner.Context, target string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -409,9 +433,9 @@ func runExecuteAndValidateAPIVerificationFailedReturns500(t *testrunner.Context)
 	}
 	// 执行已经真实发生：失败响应必须带上结构化执行事实，而不是只给一条错误消息。
 	// operation_result 在统一错误结构里是运行期载荷（any）：本接口的载荷类型由 Handler
-	// 声明，用例按同一类型读取，不对字段内容做任何猜测。
-	facts, ok := response.OperationResult.(*httpapi.ExecuteAndValidateStepResponse)
-	if !ok || facts == nil {
+	// 声明，用例经 operationResultFacts 还原成同一类型，不对字段内容做任何猜测。
+	facts := operationResultFacts(t, response)
+	if facts == nil {
 		t.Fatalf("闭环已产生执行结果时失败响应必须携带 operation_result")
 	}
 	if facts.Verified {
@@ -465,8 +489,8 @@ func runExecuteAndValidateAPIDeveloperFailureReturns500(t *testrunner.Context) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("解析错误响应失败: %v", err)
 	}
-	facts, ok := response.OperationResult.(*httpapi.ExecuteAndValidateStepResponse)
-	if !ok || facts == nil {
+	facts := operationResultFacts(t, response)
+	if facts == nil {
 		t.Fatalf("开发阶段已执行时失败响应必须携带 operation_result")
 	}
 	if facts.ValidationRan {

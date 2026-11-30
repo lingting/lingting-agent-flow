@@ -1,4 +1,4 @@
-// 本文件登记 tests/unit/httpapi 的 241 条用例，顺序与源文件一致，便于按包核对迁移数量。
+// 本文件登记 tests/unit/httpapi 的 242 条用例，顺序与源文件一致，便于按包核对迁移数量。
 //
 // 221 条源用例带 t.Parallel()，按可并行条目登记；规划分析相关的 20 条源用例
 // 没有 t.Parallel()，按串行条目登记。每个源文件对应一个 cases_*.go，注释里保留源文件名；
@@ -32,6 +32,7 @@ var (
 	_ = register("environment-version-rejects-invalid-parameters", runEnvironmentVersionRejectsInvalidParameters)
 	_ = register("environment-version-rejects-missing-host-id", runEnvironmentVersionRejectsMissingHostID)
 	_ = register("environment-unknown-sub-paths-are-not-found", runEnvironmentUnknownSubPathsAreNotFound)
+	_ = register("environment-versions-rejects-get", runEnvironmentVersionsRejectsGet)
 	_ = register("environment-rejects-unsupported-methods", runEnvironmentRejectsUnsupportedMethods)
 	_ = register("environment-without-service-returns-unavailable", runEnvironmentWithoutServiceReturnsUnavailable)
 	_ = register("environment-storage-failure-is-not-an-empty-list", runEnvironmentStorageFailureIsNotAnEmptyList)

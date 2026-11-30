@@ -27,6 +27,7 @@ import (
 	_ "github.com/lingting/agentflow/tests/resourcecheck"
 	_ "github.com/lingting/agentflow/tests/selfcheck"
 	_ "github.com/lingting/agentflow/tests/unit/agent"
+	_ "github.com/lingting/agentflow/tests/unit/apigen"
 	_ "github.com/lingting/agentflow/tests/unit/app"
 	_ "github.com/lingting/agentflow/tests/unit/app/planningagent"
 	_ "github.com/lingting/agentflow/tests/unit/app/planninganalysis"

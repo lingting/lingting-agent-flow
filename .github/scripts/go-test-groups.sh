@@ -106,6 +106,7 @@ frontend|frontend-task-execution
 frontend|frontend-task-recovery
 frontend|frontend-task-resources
 unit|unit-agent
+unit|unit-apigen
 unit|unit-app
 unit|unit-app-planningagent
 unit|unit-app-planninganalysis

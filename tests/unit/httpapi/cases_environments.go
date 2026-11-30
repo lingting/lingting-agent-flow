@@ -471,6 +471,29 @@ func runEnvironmentUnknownSubPathsAreNotFound(t *testrunner.Context) {
 		}
 	}
 	// 版本集合只接受 POST：读取它属于方法错误，不是资源不存在。
+	//
+	// 该接口需要写能力，而本 fixture 只注入了只读查询服务：依赖可用性判定先于方法判定
+	// （p1_决策1 D6），因此这里得到的是"依赖缺失 503"而不是 405。405 由
+	// runEnvironmentVersionsRejectsGet 在注入了写能力的 fixture 上覆盖。
+	recorder := doRequest(
+		t,
+		fixture.handler,
+		http.MethodGet,
+		httpapi.PathEnvironments+"/base/base/versions?host_id="+hostID,
+		"",
+	)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("写能力缺失时版本集合的 GET 应先得到 503，实际 %d", recorder.Code)
+	}
+}
+
+// runEnvironmentVersionsRejectsGet 覆盖版本集合的方法判定。
+//
+// 它与 runEnvironmentUnknownSubPathsAreNotFound 分开：只有注入了写能力的装配才会走到方法
+// 判定，用只读 fixture 断言 405 会把 D6 的顺序（依赖优先于方法）测反。
+func runEnvironmentVersionsRejectsGet(t *testrunner.Context) {
+	fixture := newEnvironmentWriteFixture(t)
+	hostID := fixture.host.ID.String()
 	recorder := doRequest(
 		t,
 		fixture.handler,
@@ -480,6 +503,9 @@ func runEnvironmentUnknownSubPathsAreNotFound(t *testrunner.Context) {
 	)
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("版本集合的 GET 应返回 405，实际 %d", recorder.Code)
+	}
+	if allow := recorder.Header().Get("Allow"); allow != http.MethodPost {
+		t.Fatalf("版本集合的 Allow 应为 POST，实际 %q", allow)
 	}
 }
 

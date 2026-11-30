@@ -138,8 +138,6 @@ func NewErrorTable() *apikit.ErrorTable {
 		{Err: app.ErrPlanningAnalysisAgentFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
 		{Err: app.ErrPlanningAnalysisOutputInvalid, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
 		{Err: app.ErrPlanningRuntimeFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
-		{Err: app.ErrTaskLaunchFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
-		{Err: app.ErrTaskRetryFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
 		{Err: app.ErrContainerOperationFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
 		{Err: app.ErrContainerOperationUncertain, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
 
@@ -156,12 +154,18 @@ func NewErrorTable() *apikit.ErrorTable {
 			Code:   apikit.CodeExecutionNotPersisted,
 		},
 		{
+			// 必须排在 ErrTaskLaunchFailed / ErrTaskRetryFailed 之前：启动与重试流程会把
+			// 底层错误包进自己的宽泛哨兵里，"工作区结果未落库"比"流程未成功"更具体。
 			Err:    app.ErrTaskWorkspaceNotPersisted,
 			Status: http.StatusInternalServerError,
 			Code:   apikit.CodeExecutionNotPersisted,
 		},
 		{Err: app.ErrValidationNotPersisted, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionNotPersisted},
 		{Err: storage.ErrInvalidData, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionNotPersisted},
+		// 宽泛包装哨兵必须排在更具体的类别之后：启动与重试流程把底层错误包进它们，
+		// 放在前面会把底层更准确的结论（例如 ErrTaskWorkspaceNotPersisted）吞成 execution_failed。
+		{Err: app.ErrTaskLaunchFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
+		{Err: app.ErrTaskRetryFailed, Status: http.StatusInternalServerError, Code: apikit.CodeExecutionFailed},
 
 		// 500 environment_init_failed：远程初始化失败的底层原因各不相同，按类型分类。
 		{

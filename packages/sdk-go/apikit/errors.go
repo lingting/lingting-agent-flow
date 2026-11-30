@@ -102,14 +102,52 @@ func (r Rule) matches(err error) bool {
 	case r.Err != nil:
 		return errors.Is(err, r.Err)
 	case r.Type != nil:
-		// errors.As 需要一个指向目标类型的非 nil 指针：按声明的零值类型新建一个，
-		// 因此多个请求之间不共享可变状态。
-		target := reflect.New(reflect.TypeOf(r.Type))
-		return errors.As(err, target.Interface())
+		target, ok := errorAsTarget(r.Type)
+		if !ok {
+			return false
+		}
+		return errors.As(err, target)
 	default:
 		return false
 	}
 }
+
+// errorAsTarget 为类型规则构造 errors.As 的接收目标。
+//
+// errors.As 要求 target 指向的类型实现 error（或指向接口）。规则里声明的零值可能有两种
+// 形态，二者都要能命中：
+//
+//   - 值类型零值（例如 app.EnvironmentInitError{}，其 Error / Unwrap 定义在指针上）：
+//     必须传 **T，因为 *T 实现 error、T 不实现；
+//   - 指针零值（例如 &app.SomeError{}）：声明本身就是 *T，此时传 **T 才与声明同型。
+//
+// 因此统一按 reflect.New(reflect.PtrTo(声明类型)) 构造 **T。每次调用新建目标，多个请求
+// 之间不共享可变状态。
+func errorAsTarget(declared any) (any, bool) {
+	declaredType := reflect.TypeOf(declared)
+	if declaredType == nil {
+		return nil, false
+	}
+	target := reflect.New(reflect.PtrTo(declaredType))
+	if !assignableToError(target) {
+		return nil, false
+	}
+	return target.Interface(), true
+}
+
+// assignableToError 判断 errors.As 是否接受该目标。
+//
+// 它复刻 errors.As 的校验条件：目标必须是非 nil 指针，且其指向的类型实现 error 或是接口。
+func assignableToError(target reflect.Value) bool {
+	if target.Kind() != reflect.Pointer || target.IsNil() {
+		return false
+	}
+	pointee := target.Type().Elem()
+	return pointee.Kind() == reflect.Interface || pointee.Implements(errorInterfaceType)
+}
+
+// errorInterfaceType 是内置 error 接口的反射类型。
+var errorInterfaceType = reflect.TypeOf((*error)(nil)).Elem()
 
 // ErrorTable 是按声明顺序匹配的错误映射表。
 //
