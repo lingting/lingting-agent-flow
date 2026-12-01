@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { EventResponse } from "@agentflow/api";
+import { type EventResponse, parseEventData } from "@agentflow/api";
 
 import { api } from "@/lib/api-client";
 import { mergeLiveEvents } from "@/pages/tasks/history";
@@ -84,28 +84,27 @@ export function eventStreamReconnectDelay(failures: number): number {
   return Math.min(grown, EVENT_STREAM_RECONNECT_MAX_MS);
 }
 
-/** 把一帧数据解析成事件；形状不符时返回 undefined，不把畸形帧当作事件 */
-function parseStreamEvent(data: string): EventResponse | undefined {
-  if (!data) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data) as unknown;
-  } catch {
-    return undefined;
-  }
+/**
+ * 把一帧消息解析成事件；形状不符时返回 undefined，不把畸形帧当作事件。
+ *
+ * JSON 解析由 SDK 的 `parseEventData` 承担（协议层在 SDK），这里只做本页依赖的业务形状
+ * 校验：`id` 必须是有限的数字，`task_id` / `event_type` / `created_at` 必须是非空字符串。
+ * SDK 不知道任务归属，也不该知道。
+ */
+function parseStreamEvent(message: MessageEvent<string>): EventResponse | undefined {
+  const parsed = parseEventData<Partial<EventResponse>>(message);
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const candidate = parsed as Partial<EventResponse>;
-  if (typeof candidate.id !== "number" || !Number.isFinite(candidate.id)) return undefined;
-  if (typeof candidate.task_id !== "string" || !candidate.task_id) return undefined;
-  if (typeof candidate.event_type !== "string" || !candidate.event_type) return undefined;
-  if (typeof candidate.created_at !== "string" || !candidate.created_at) return undefined;
+  if (typeof parsed.id !== "number" || !Number.isFinite(parsed.id)) return undefined;
+  if (typeof parsed.task_id !== "string" || !parsed.task_id) return undefined;
+  if (typeof parsed.event_type !== "string" || !parsed.event_type) return undefined;
+  if (typeof parsed.created_at !== "string" || !parsed.created_at) return undefined;
   return {
-    ...candidate,
-    id: candidate.id,
-    task_id: candidate.task_id,
-    event_type: candidate.event_type,
-    created_at: candidate.created_at,
-    type_known: candidate.type_known === true,
+    ...parsed,
+    id: parsed.id,
+    task_id: parsed.task_id,
+    event_type: parsed.event_type,
+    created_at: parsed.created_at,
+    type_known: parsed.type_known === true,
   } as EventResponse;
 }
 
@@ -192,7 +191,7 @@ export function useTaskEventStream(options: {
 
     source.onmessage = (message: MessageEvent<string>) => {
       if (generation !== generationRef.current) return;
-      const event = parseStreamEvent(message.data);
+      const event = parseStreamEvent(message);
       // 畸形帧与跨任务事件一律丢弃：宁可少一行，也不把别的任务的事件显示在这里。
       if (!event || event.task_id !== target) return;
       const previous = cursorRef.current ?? 0;

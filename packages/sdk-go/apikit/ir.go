@@ -15,6 +15,22 @@ type API struct {
 	// 表是全局的：接口之间没有 (状态码, 错误码) 级差异，因此 IR 不为每个接口复制一份
 	// 规则；若后续出现真实差异，再为 Route 增补接口级覆盖字段。
 	Errors []ErrorRule
+	// Codes 是服务端错误代码的全集，按取值稳定排序。
+	//
+	// 它是错误码的唯一清单：错误表只覆盖"哪些错误映射到哪个码"，兜底 404 / 405 与
+	// OutcomeError 的结论码不经过表，因此不能从 Errors 反推全集。
+	Codes []ErrorCode
+}
+
+// ErrorCode 是一个面向调用方的错误代码。
+//
+// 它不携带状态码：同一个取值可能对应多个状态码（internal_error 既用于未分类的 500，
+// 也用于能力未装配的 503），一行一个状态码会把这份差异压平。
+type ErrorCode struct {
+	// Name 是 Go 侧导出常量名，例如 CodeNotFound。
+	Name string
+	// Value 是面向调用方的取值，例如 not_found。
+	Value string
 }
 
 // Route 描述一条已声明的接口。

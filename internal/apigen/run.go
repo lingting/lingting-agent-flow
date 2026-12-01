@@ -69,11 +69,12 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	fmt.Fprintf(
 		stdout,
-		"已生成 %d 个文件（%d 条路由，%d 个类型，%d 条错误规则）\n",
+		"已生成 %d 个文件（%d 条路由，%d 个类型，%d 条错误规则，%d 个错误代码）\n",
 		len(artifacts),
 		len(api.Routes),
 		len(api.Types),
 		len(api.Errors),
+		len(api.Codes),
 	)
 	return 0
 }

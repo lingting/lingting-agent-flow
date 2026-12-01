@@ -89,13 +89,18 @@ func buildAPI(root string, loaded *packages.Package) (apikit.API, []string, []di
 	})
 	problems = append(problems, builder.unusedOverrideProblems()...)
 	// 错误映射表是全局的：与路由不同，它保持声明顺序（顺序即匹配顺序）。
+	// 错误映射表是全局的：与路由不同，它保持声明顺序（顺序即匹配顺序）。
 	rules, ruleProblems := builder.extractErrorRules()
 	problems = append(problems, ruleProblems...)
+	// 错误代码全集独立于错误表：兜底 404 / 405 与执行结论码都不经过表。
+	codes, codeProblems := builder.extractErrorCodes()
+	problems = append(problems, codeProblems...)
 	sortProblems(problems)
 	return apikit.API{
 		Routes: routes,
 		Types:  builder.sortedTypes(),
 		Errors: rules,
+		Codes:  codes,
 	}, builder.sortedWarnings(), problems, nil
 }
 

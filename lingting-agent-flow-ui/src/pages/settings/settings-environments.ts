@@ -6,6 +6,7 @@
  * 展示顺序与"是否允许发起写操作"的提示，不改变服务端语义。
  */
 import {
+  API_ERROR_CODES,
   ApiError,
   type EnvironmentResponse,
   type EnvironmentVersionResponse,
@@ -209,13 +210,15 @@ export function describeEnvironmentError(error: unknown): string {
 }
 
 /**
- * 构建状态失败时的稳定错误码，与 Go 端 `httpapi` 的错误码一致。
+ * 构建状态失败时的稳定错误码。
  *
- * 它们出现在构建状态查询上：失败与"结果未知"必须分别展示，不能都显示成"构建失败"。
+ * 取值来自 SDK 的 `API_ERROR_CODES`（由 Go 端 `apikit` 的 `Code*` 常量生成），页面不手写
+ * 错误码字面量。它们出现在构建状态查询上：失败与"结果未知"必须分别展示，不能都显示成
+ * "构建失败"。
  */
-export const ENVIRONMENT_BUILD_FAILED_CODE = "environment_build_failed";
-export const ENVIRONMENT_BUILD_UNCERTAIN_CODE = "environment_build_uncertain";
-export const ENVIRONMENT_BUILD_IN_PROGRESS_CODE = "environment_build_in_progress";
+const BUILD_FAILED_CODE = API_ERROR_CODES.environmentBuildFailed;
+const BUILD_UNCERTAIN_CODE = API_ERROR_CODES.environmentBuildUncertain;
+const BUILD_IN_PROGRESS_CODE = API_ERROR_CODES.environmentBuildInProgress;
 
 /** 构建状态查询的结论 */
 export type BuildStatusOutcome =
@@ -236,10 +239,10 @@ export function resolveBuildStatusOutcome(
 ): BuildStatusOutcome | { kind: "error"; message: string } {
   if (error) {
     if (error instanceof ApiError) {
-      if (error.code === ENVIRONMENT_BUILD_FAILED_CODE) {
+      if (error.code === BUILD_FAILED_CODE) {
         return { kind: "failed", message: error.message };
       }
-      if (error.code === ENVIRONMENT_BUILD_UNCERTAIN_CODE) {
+      if (error.code === BUILD_UNCERTAIN_CODE) {
         return { kind: "uncertain", message: error.message };
       }
     }
@@ -273,7 +276,7 @@ export function buildStillRunning(status: string | undefined): boolean {
 
 /** 判断错误是否表示"该环境已有构建在进行"，用于拦截重复提交 */
 export function isBuildInProgressError(error: unknown): boolean {
-  return error instanceof ApiError && error.code === ENVIRONMENT_BUILD_IN_PROGRESS_CODE;
+  return error instanceof ApiError && error.code === BUILD_IN_PROGRESS_CODE;
 }
 
 /**
