@@ -62,6 +62,30 @@
   热更新与重启入口。
 - 运行配置快照不可用时返回 `503`（`internal_error`），不返回默认配置或猜测值。
 
+## 2.1 概览汇总
+
+概览接口是只读计数：全部由持久化事实读出，HTTP 层不补 0、不推导执行结论、不缓存结果。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/overview/requirements` | 需求状态计数 |
+| `GET` | `/api/v1/overview/projects` | 项目配置维度计数 |
+| `GET` | `/api/v1/overview/tasks` | 任务状态计数 |
+| `GET` | `/api/v1/overview/hosts` | 执行节点预检状态计数 |
+
+需求、任务与节点三条共用同一形状：`total` 是参与统计的记录总数，`counts` 是状态到未删除记录条数的
+映射；没有任何记录时 `counts` 输出空对象而不是 `null`，调用方不需要区分两种空形态。
+
+项目维度输出三个已登记的配置事实：
+
+```json
+{"total": 3, "with_default_host": 2, "with_caches": 1}
+```
+
+- `with_default_host` 只表示"设置了默认执行节点的项目数量"，该节点可能已被删除。
+- `with_caches` 只表示"配置了至少一种缓存类型的项目数量"，不代表缓存卷真实挂载过。
+- 概览服务未装配时四条路径返回 `503`（`internal_error`）。
+
 ## 3. 任务管理
 
 | 方法 | 路径 | 说明 |
@@ -86,13 +110,56 @@
 - 状态更新使用带状态前置条件的更新（`UpdateTaskIfStatus` / `DeleteTask`），禁止"先查询、后无条件
   更新"。
 - 列表必须分页：默认页大小 20，上限 100，超过上限返回参数错误；响应固定返回 `records` / `total` /
+- 列表必须分页：默认页大小 20，上限 100，超过上限返回参数错误；响应固定返回 `records` / `total` /
   `current` / `size`。
+
+任务续跑资格：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/tasks/{taskID}/resume-eligibility` | 查询任务能否续跑（只读，无副作用） |
+
+- `can_resume` 是唯一判据，`blocking` 给出稳定阻塞类别；`summary` 与 `next_actions` 只解释真实事实，
+  不由客户端推算。`code_save_action` / `code_save_records` 汇总需要关注的代码保存记录。
+- 读取失败按"无法确认"报错，不把资格未知读成"不允许续跑"。
+
+任务容器：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/tasks/{taskID}/containers` | 该任务关联的容器登记记录（`current` 与 `history`） |
+| `POST` | `/api/v1/tasks/{taskID}/containers/{containerID}/delete` | 删除容器 |
+| `POST` | `/api/v1/tasks/{taskID}/containers/{containerID}/detach` | 脱离 AgentFlow 自动管理 |
+
+- 列表只依赖存储：不建立 SSH / Docker 会话、不修改记录、不推进任务状态，因此缺少远程能力时仍然可用。
+- 两个处置接口是两个独立动作，响应分别输出 `outcome`（`completed` / `failed` / `uncertain`）、
+  `action`（`delete` / `detach`）与处置后重新读取的 `container`，三者不得互相替代。
+- 处置失败按错误类别区分"没有执行"（409）与"远程或本地环节失败、结果不确定"
+  （500 + `execution_failed`），调用方随后重新读取列表确认真实状态。
 
 ## 4. 执行节点
 
 执行节点接口挂在 `/api/v1/hosts` 下。客户端不能指定 `validation_status`、`validation_generation` 等
 校验字段：新建与影响连接的修改由服务端置为 `checking` 并提交后台校验。错误映射与任务接口一致，
 节点不存在返回 404，预检未通过导致的真实远程操作拒绝返回 412。预检语义见 [ssh-hosts.md](ssh-hosts.md)。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/hosts` | 全部未删除执行节点（数量有限，不分页，固定 `records` / `total`） |
+| `POST` | `/api/v1/hosts` | 新建执行节点（`201`），初始校验状态为 `checking` |
+| `GET` | `/api/v1/hosts/{hostID}` | 节点详情 |
+| `PUT` | `/api/v1/hosts/{hostID}` | 整体更新节点配置 |
+| `PATCH` | `/api/v1/hosts/{hostID}` | 部分更新：字段为 `null` 表示不修改该项 |
+| `DELETE` | `/api/v1/hosts/{hostID}` | 逻辑删除（`204`，无响应体） |
+| `POST` | `/api/v1/hosts/{hostID}/validate` | 重新提交环境预检（`202`），校验在后台异步执行 |
+
+- `PUT` 与 `PATCH` 共用同一套字段语义：`name` / `host` / `port` / `username` / `workspace_root` /
+  `auth_method` / `private_key_path` / `enabled` / `default`。`PUT` 未提交的字段表示清除，`PATCH`
+  未提交的字段表示保留；两个方法都不会接受任何校验字段。
+- `auth_method` 只有 `private_key` 一个取值，新建时省略即按私钥认证。
+- 响应里的 `usable_for_remote_task` 由服务端按与后端准入校验相同的规则计算，前端据此禁用操作；
+  篡改前端状态不会绕过后端校验。
+- `DELETE` 只写 `deleted_at`；节点仍有在途任务时按状态冲突拒绝，不级联删除历史记录。
 
 ## 5. 环境管理
 
@@ -102,14 +169,14 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/v1/environments` | 列出该节点上的环境与全部版本（含服务端计算的 `usable`） |
-| `GET` | `/api/v1/environments/{type}/{name}` | 环境详情：当前可用版本、最新创建版本与版本列表 |
-| `GET` | `/api/v1/environments/{type}/{name}/versions/{version}` | 单版本元数据 |
-| `GET` | `/api/v1/environments/{type}/{name}/versions/{version}/dockerfile` | 该版本 Dockerfile 正文 |
-| `GET` | `/api/v1/environments/{type}/{name}/versions/{version}/build-log` | 该版本构建日志正文 |
-| `GET` | `/api/v1/environments/{type}/{name}/versions/{version}/build-status` | 该版本构建结论 |
+| `GET` | `/api/v1/environments/{environmentType}/{environmentName}` | 环境详情：当前可用版本、最新创建版本与版本列表 |
+| `GET` | `/api/v1/environments/{environmentType}/{environmentName}/versions/{versionNumber}` | 单版本元数据 |
+| `GET` | `/api/v1/environments/{environmentType}/{environmentName}/versions/{versionNumber}/dockerfile` | 该版本 Dockerfile 正文 |
+| `GET` | `/api/v1/environments/{environmentType}/{environmentName}/versions/{versionNumber}/build-log` | 该版本构建日志正文 |
+| `GET` | `/api/v1/environments/{environmentType}/{environmentName}/versions/{versionNumber}/build-status` | 该版本构建结论 |
 | `POST` | `/api/v1/environments/init` | 初始化远程环境工作空间（预检 → 目录 → 默认基础/语言环境版本） |
-| `POST` | `/api/v1/environments/{type}/{name}/versions` | 追加一个不可覆盖的新版本（内容与既有成功版本一致时复用该版本，返回 `201` 与其元数据） |
-| `POST` | `/api/v1/environments/{type}/{name}/build` | 受理一次后台构建 |
+| `POST` | `/api/v1/environments/{environmentType}/{environmentName}/versions` | 追加一个不可覆盖的新版本（内容与既有成功版本一致时复用该版本，返回 `201` 与其元数据） |
+| `POST` | `/api/v1/environments/{environmentType}/{environmentName}/build` | 受理一次后台构建 |
 
 约束：
 
@@ -190,6 +257,24 @@
 - 只接受执行参数（可选补充提示词、开发超时、验证超时）。
 - 响应必须如实区分开发结论、验证是否发起、验证结论与最终状态；未验证通过不得返回 `200`。
 - 验证配置缺失或无效时在开发之前返回明确错误，不把配置问题伪装成"验证未通过"。
+- 失败响应同样携带已经产生的执行事实（`operation_result`）：附加字段不改变失败语义，HTTP 状态码与
+  `error.code` 仍是权威结论，验证未通过的步骤永远返回 `500`。验证结论没能可靠保存时返回
+  `execution_not_persisted`（`500`）。
+
+修复周期（预算作用域）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/tasks/{taskID}/steps/{stepID}/repair-cycle-eligibility` | 查询能否开启新的执行周期（只读） |
+| `POST` | `/api/v1/tasks/{taskID}/steps/{stepID}/open-repair-cycle` | 显式登记一个新的执行周期 |
+
+- 开启只登记预算作用域，**不启动**任何 Agent 调用：开启成功后仍需通过 `execute-and-validate` 执行。
+  "重置预算"与"执行"是两个可审计的独立动作。
+- 资格查询完全只读：不登记周期、不结束周期、不写事件、不改任务或步骤状态、不取任务执行权、不启动
+  Agent，也不产生任何远程副作用。
+- `can_open_cycle` 是唯一判据，`blocking` 给出稳定阻塞类别；`cycle_sequence`、`max_attempts`、
+  `consumed_attempts` 与 `remaining_attempts` 描述判定所用的那个周期的真实预算。资格读取失败按
+  "无法确认"报错，不读成"不允许开启"。
 
 ## 10. 计划生成
 
@@ -232,11 +317,71 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/v1/tasks/{taskID}/code-saves` | 该任务的代码保存记录列表 |
-| `GET` | `/api/v1/tasks/{taskID}/code-saves/{recordID}/verify` | 对一条记录做只读核验（不改工作区、不落库） |
+| `POST` | `/api/v1/tasks/{taskID}/code-saves/{recordID}/verify-code-save` | 对一条记录做只读核验（不改工作区、不落库） |
 
 - 列表只依赖存储：不建立 SSH / Docker 会话，也不核验容器。
 - 核验按错误类别映射，不折叠成统一的 `412`：请求参数不合法 `400`、任务或记录不存在 `404`、
   容器现场不满足核验前提 `412`、执行已发生但核验未通过 `500`、容器能力未装配 `503`。
+
+## 12.1 执行记录只读查询
+
+执行记录接口挂在 `/api/v1/tasks/{taskID}` 下，全部只读：不推导执行结论、不补默认状态、不写任何记录。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/tasks/{taskID}/steps` | 任务下的步骤列表（分页） |
+| `GET` | `/api/v1/tasks/{taskID}/steps/{stepID}/attempts` | 步骤下的尝试列表（分页） |
+| `GET` | `/api/v1/tasks/{taskID}/steps/{stepID}/attempts/{attemptID}/sessions` | 尝试下的会话列表（分页） |
+| `GET` | `/api/v1/tasks/{taskID}/sessions/{sessionID}` | 会话详情 |
+| `GET` | `/api/v1/tasks/{taskID}/steps/{stepID}/validations` | 步骤的验证历史（不分页，按创建时间升序） |
+| `GET` | `/api/v1/tasks/{taskID}/steps/{stepID}/validations/{runID}/feedback` | 验证失败反馈 |
+
+- 三条列表接口的分页参数一致：`current`（缺省 1）、`size`（缺省 20，上限 100）、`status`（可重复或
+  逗号分隔）。`current` 或 `size` 不大于 0 返回 `400`（`invalid_request`）。
+- 验证历史只追加不覆盖：`records` 按创建时间升序，`latest` 取最后一条，`state` 是服务端从最新记录派生
+  的验证状态（`unverified` / `verifying` / `passed` / `failed` / `cancelled` / `infrastructure_error`）。
+- 验证失败反馈**没有**反馈时返回 `404`，不返回空反馈对象——空反馈会让调用方误以为上一轮验证没有失败。
+
+## 12.2 事件时间线与实时流
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/tasks/{taskID}/events` | 已持久化事件的分页查询 |
+| `GET` | `/api/v1/tasks/{taskID}/events/stream` | 已持久化事件的实时推送（SSE） |
+| `GET` | `/api/v1/tasks/{taskID}/steps/{stepID}/repair-cycles` | 步骤的修复周期历史（不分页） |
+
+事件时间线：
+
+- 分页使用 `size` / `offset` 而不是页号：事件按时间顺序追加，位置语义比页号更稳定。`size` 缺省为服务端
+  默认页大小且必须大于 0，`offset` 缺省为 0 且不得小于 0，越界返回 `400`（`invalid_request`）。
+- `type` 支持重复参数与逗号分隔两种写法。`total` 始终是满足筛选条件的真实总数，调用方据此判断是否还有
+  后续记录，不用当前页条数推算。
+- `latest_event_id` 是本次读取时刻该任务最新的已持久化事件标识，没有事件时为 0。它只用于给实时流提供
+  起点：把它当作流的游标，就覆盖了"历史查询"与"建立流连接"之间写入的事件。
+
+实时流（SSE）：
+
+- 响应头固定为 `Content-Type: text/event-stream; charset=utf-8`、`Cache-Control: no-cache, no-transform`、
+  `Connection: keep-alive` 与 `X-Accel-Buffering: no`（关闭反向代理缓冲，避免事件被攒着不发）。
+- 每帧只有 `id` 与 `data` 两个协议字段，没有 `event:` 字段，因此调用方按默认的 `message` 监听即可。
+  `id` 是真实事件标识，`data` 是经审查的事件 JSON（与事件时间线同形）。
+- 游标优先级是 `Last-Event-ID` 请求头、`last_event_id` 查询参数。两者都缺省表示"只推送从现在开始写入
+  的事件"，整份历史属于分页查询的职责，流不重放。游标必须是不小于 0 的整数，否则 `400`
+  （`invalid_request`）；超过当前最新事件标识的游标同样 `400`，不静默等待——否则一个客户端错误会表现成
+  "连接正常但永远没有事件"。
+- 依赖缺失、游标非法与归属不符都在写响应头之前按普通 JSON 错误返回；响应头一旦写出，就只剩断连一种
+  错误表达方式。
+- 空闲每 15 秒发一帧注释心跳（`: ping`），只让中间层知道连接仍然活着，不携带业务数据。增量读取周期为
+  1 秒，只决定新事件最晚多久送达，不决定事件是否丢失。
+- 客户端断开与服务关闭是两种不同的正常结束：前者由请求上下文取消触发，后者由服务关闭信号触发，连接在
+  该信号窗口内结束。
+- 本路径的 `405` 不含 `HEAD`：事件流没有可以结束的响应体，`HEAD` 不能被当作"GET 去掉响应体"执行，
+  因此 `Allow` 只列出真实注册的方法（见 §1 的 `405` 规则）。
+
+修复周期历史：
+
+- 始终返回全部已登记的周期（按序号升序），不分页：周期数量只由显式开启动作产生，天然很小。
+- `closed_at` 缺省表示"该周期还没有记录结束时间"，不表示周期成功、失败或仍在执行。
 
 ## 13. 角色配置
 

@@ -57,6 +57,7 @@ tests/                    全部测试代码：Case 定义、注册表与共享�
 | `packages/sdk-go/apiroutes/` | `Register`：路由注册 + 参数解析 + 响应/错误适配 | 生成，不入库 |
 | `packages/sdk-ts/src/{client,stream,index}.ts` | SDK 运行时：transport、错误模型、SSE 入口 | 手写，入库 |
 | `packages/sdk-ts/src/{types,api}.gen.ts` | 类型、方法、SSE 入口 | 生成，不入库 |
+| `packages/sdk-ts/src/error_codes.gen.ts` | 错误代码常量表（`API_ERROR_CODES`）与取值类型（`ApiErrorCode`），由 `apikit` 的 `Code*` 常量生成 | 生成，不入库 |
 
 产物不入库，因此任何 `go build`、`tsc`、`pnpm install` 之前都必须先 `make gen`；`make gen-check`
 证明当前源码能重新产出当前产物。`internal/httpapi` 不反向依赖 `apiroutes`：生成的注册代码引用 Handler，

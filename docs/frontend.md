@@ -48,6 +48,12 @@
 - 长耗时接口（启动、执行、规划分析、环境构建等远程副作用）必须显式传
   `src/lib/api-client.ts` 的 `LONG_RUNNING_CALL_OPTIONS`（`timeoutMs: 0`），不得依赖 SDK 默认 10 秒超时：
   默认值会让远程操作在 10 秒后被中断，留下"未知状态"现场。
+- 错误码取值来自 SDK 的 `API_ERROR_CODES`（由 Go 端 `apikit` 的 `Code*` 常量生成，产物是
+  `error_codes.gen.ts`），页面不手写错误码字面量。`ApiError.code` 仍是 `string`：服务端保留未知取值，
+  `ApiErrorCode` 只描述"当前服务端会返回哪些码"，不约束 `code`，因此新增错误码不会变成前端类型错误。
+- SSE 的帧解析由 SDK 的 `parseEventData` 承担，页面只做本页依赖的业务形状校验与任务归属判定。
+  游标与地址由生成的流式方法（例如 `api.eventStream.streamTaskEvents`）给出，调用方不拼 URL、不拼
+  `last_event_id`、也不自己 `JSON.parse` 帧内容。
 
 ## 4. 开发模式
 

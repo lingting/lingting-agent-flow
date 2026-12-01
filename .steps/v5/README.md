@@ -6,8 +6,9 @@
 > 迁移）、`s0/p5.md`（只读接口批次）、`s0/p6.md`（资源写路径与任务执行批次）、`s0/p7.md`（环境 / 规划 / 需求 /
 > 项目执行批次）、`s0/p8.md`（TypeScript SDK 生成）、`s0/p9.md`（前端全量迁移与手写 API 定义删除）、
 > `s0/p10.md`（旧定义清理、生成门禁收口与文档同步）、`s0/p11.md`（s0 收口验收与生成器用例补齐）、
-> `s0/p12.md`（SDK 错误码面与 SSE 帧解析收口）已实现。s0 路线裁决见 `s0/p1.md` 与
-> `s0/p1_决策1.md`（D1–D7）。
+> `s0/p12.md`（SDK 错误码面与 SSE 帧解析收口）、`s0/p13.md`（文档同步与 V5 §5 静态验收勾选）已实现。
+> s0 路线裁决见 `s0/p1.md` 与 `s0/p1_决策1.md`（D1–D7）；`local` / `e2e` / `frontend` / `selfcheck`
+> 四个测试类别各留待后续小节。
 
 ## 1. 作用与交付终点
 
@@ -80,6 +81,7 @@ Web 模块调用生成入口 / 前端只使用 SDK
 - [x] **s0/p10 旧定义清理、生成门禁收口与文档同步** —— 删除 `Deps.Shutdown`、`httpapi.ErrorResponse` / `ErrorBody`、`writeError`、13 个 `Code*` 别名与 `requestid.go` 转发层；`tests/unit/httpapi` 新增集中构造器把 `NewHandlers` → `apiroutes.Register` → `NewHandler` 接起来（旧路由表清空后用例此前全部落在 404 兜底）；`make check` 纳入 `gen-check`，CI 的 8 个构建类 Job 全部前置 `make gen`；`docs/{frontend,http-api,workspace,development}.md` 同步为已实现能力。〔验收见 [`s0/p10.md`](s0/p10.md) §6〕
 - [x] **s0/p11 s0 收口验收与生成器用例补齐** —— 运行 `unit` 类别取得 p10 交接的真实通过率并修掉 11 条未通过：`apikit.Rule.matches` 的 `errors.As` 目标改为 `**T`（此前类型规则遇到 `*app.EnvironmentInitError` 必然 panic）、错误表把 `execution_not_persisted` 整组排到宽泛包装哨兵之前、`operation_result` 断言改为重新序列化后解码到具体类型、环境版本集合的 405 拆成只读装配 503 与写装配 405 两条用例；新增 `tests/unit/apigen`（27 条）覆盖 DSL 扫描、签名与占位符、响应标记、类型映射、错误表与生成确定性，补上 `p1.md` §12 的测试落点。〔验收见 [`s0/p11.md`](s0/p11.md) §6〕
 - [x] **s0/p12 SDK 错误码面与 SSE 帧解析收口** —— `apikit.API` 增加错误代码集合（13 个 `Code*` 常量，不带状态码），`internal/apigen` 按"导出 + `Code` 前缀 + 字符串常量"提取并新增 `error_codes.gen.ts`（`API_ERROR_CODES` + `ApiErrorCode`），清单与摘要覆盖代码集合；前端三个手写错误码常量改为读生成取值，SSE 帧 JSON 解析从页面收回 SDK 的 `parseEventData`。只补齐 V5 §5 中不依赖运行测试的条目，未改测试、未运行测试。〔验收见 [`s0/p12.md`](s0/p12.md) §6〕
+- [x] **s0/p13 文档同步与 V5 §5 静态验收勾选** —— `docs/http-api.md` 的接口清单补齐到全部 87 条方法与路径（此前只有 61 条，且环境与代码保存核验的路径参数名与真实路由不一致），新增概览汇总、任务容器与续跑资格、执行记录只读查询、事件时间线与 SSE、修复周期五块；`docs/frontend.md` §3 登记 `API_ERROR_CODES` / `ApiErrorCode` 与 `parseEventData` 的职责分工；`docs/workspace.md` 产物表补 `error_codes.gen.ts`。V5 §5.1、§5.2、§5.4 前三条与 §5.5 三条按静态复核结果勾选，§5.4 第四条（`pnpm check` 与前端用例）留待 `frontend` 类别小节。未改代码与测试、未运行测试。〔验收见 [`s0/p13.md`](s0/p13.md) §6〕
 
 口径：
 
@@ -99,21 +101,21 @@ Web 模块调用生成入口 / 前端只使用 SDK
 
 ### 5.1 Handler 与 DSL
 
-- [ ] 现有全部 API（74 条路径模式 / 87 次方法注册，见 `s0/p0.md` §2.2）都有类型化 Handler；不存在只迁移部分接口的情况。
-- [ ] 业务 Handler 不接收 `http.ResponseWriter`、`*http.Request`、`http.Handler`、`http.HandlerFunc`；`net/http` 只用于生成的 Adapter、路由运行时与 Web 基础设施。
-- [ ] Handler 不通过 `r.URL.Query()`、`r.PathValue()`、`json.NewDecoder(r.Body)` 或 context 携带原始请求自行解析 HTTP 输入。
-- [ ] 函数签名完整表达 Path / Query / Body / Header / Cookie 与成功、特殊响应、错误返回；不以 `any` / `interface{}` 逃避类型声明。
-- [ ] `@api` 只声明 Method、Path 与必要的路由描述，不重复声明函数签名已表达的类型信息。
-- [ ] 生成器能发现全部 Handler；重复 Method + Path、非法 Method / Path、Path 占位符与 Path 参数不匹配均直接失败。
-- [ ] 特殊响应（SSE 等）有类型化表达，不以保留 `http.ResponseWriter` 规避迁移。
+- [x] 现有全部 API（74 条路径模式 / 87 次方法注册，见 `s0/p0.md` §2.2）都有类型化 Handler；不存在只迁移部分接口的情况。
+- [x] 业务 Handler 不接收 `http.ResponseWriter`、`*http.Request`、`http.Handler`、`http.HandlerFunc`；`net/http` 只用于生成的 Adapter、路由运行时与 Web 基础设施。
+- [x] Handler 不通过 `r.URL.Query()`、`r.PathValue()`、`json.NewDecoder(r.Body)` 或 context 携带原始请求自行解析 HTTP 输入。
+- [x] 函数签名完整表达 Path / Query / Body / Header / Cookie 与成功、特殊响应、错误返回；不以 `any` / `interface{}` 逃避类型声明。
+- [x] `@api` 只声明 Method、Path 与必要的路由描述，不重复声明函数签名已表达的类型信息。
+- [x] 生成器能发现全部 Handler；重复 Method + Path、非法 Method / Path、Path 占位符与 Path 参数不匹配均直接失败。
+- [x] 特殊响应（SSE 等）有类型化表达，不以保留 `http.ResponseWriter` 规避迁移。
 
 ### 5.2 生成的 Go 注册代码
 
-- [ ] 全部路由注册、Path / Query / Body 解析、参数校验、响应序列化与错误映射由生成代码承担；Web 模块只调用统一生成入口。
-- [ ] `internal/httpapi/routes.go` 的手写路由表被生成物取代；不存在新旧两套路由定义，也不使用 `init()` 或 blank import 收集。
-- [ ] 现有特殊行为逐条保留：`Allow` 与 JSON 405、JSON 404、Path 标识校验、依赖缺失 503、`201` / `202` / `204`、SSE 响应头与心跳、断线游标、服务关闭、错误响应中的 `operation_result`、请求 ID。405 文案与依赖/方法的判定顺序按
+- [x] 全部路由注册、Path / Query / Body 解析、参数校验、响应序列化与错误映射由生成代码承担；Web 模块只调用统一生成入口。
+- [x] `internal/httpapi/routes.go` 的手写路由表被生成物取代；不存在新旧两套路由定义，也不使用 `init()` 或 blank import 收集。
+- [x] 现有特殊行为逐条保留：`Allow` 与 JSON 405、JSON 404、Path 标识校验、依赖缺失 503、`201` / `202` / `204`、SSE 响应头与心跳、断线游标、服务关闭、错误响应中的 `operation_result`、请求 ID。405 文案与依赖/方法的判定顺序按
   [`s0/p1_决策1.md`](s0/p1_决策1.md) D6（全量依赖优先、文案统一推导）调整，`Allow` 取值不变。
-- [ ] 生成物可重复生成：连续两次生成结果一致，重新生成后工作区无差异。
+- [x] 生成物可重复生成：连续两次生成结果一致，重新生成后工作区无差异。
 
 ### 5.3 TypeScript SDK
 
@@ -124,13 +126,13 @@ Web 模块调用生成入口 / 前端只使用 SDK
 
 ### 5.4 前端
 
-- [ ] 所有业务页面、Hooks 与测试只使用生成 SDK；服务端 Request / Response 类型不再来自手写 `types.ts`。
-- [ ] 不再维护手写 Endpoint / Path 清单，调用代码中不存在自行拼接的 `/api/v1/...` 路径。
-- [ ] 不通过 `any`、强制类型断言或重复转换掩盖 SDK 类型不一致。
+- [x] 所有业务页面、Hooks 与测试只使用生成 SDK；服务端 Request / Response 类型不再来自手写 `types.ts`。
+- [x] 不再维护手写 Endpoint / Path 清单，调用代码中不存在自行拼接的 `/api/v1/...` 路径。
+- [x] 不通过 `any`、强制类型断言或重复转换掩盖 SDK 类型不一致。
 - [ ] `pnpm check`、前端生产构建与前端用例通过（测试按 `docs/testing.md` 的授权规则在验证会话中执行）。
 
 ### 5.5 生成与门禁
 
-- [ ] `Makefile` 目标与 CI 能检出"源码已改但生成文件未更新"：重新生成后 `git diff --exit-code`（或等价比较）失败即门禁失败。
-- [ ] DSL 扫描完整性、签名与占位符匹配、Query / Body 解析、Go→TS 映射、JSON 契约、Optional / Nullable、特殊响应与 SSE、错误映射、注册结果一致性都有可观察的用例或检查。
-- [ ] 实现完成后按文档约定同步 `docs/http-api.md` 与 `docs/frontend.md`（代码编辑期间不改文档）。
+- [x] `Makefile` 目标与 CI 能检出"源码已改但生成文件未更新"：重新生成后 `git diff --exit-code`（或等价比较）失败即门禁失败。
+- [x] DSL 扫描完整性、签名与占位符匹配、Query / Body 解析、Go→TS 映射、JSON 契约、Optional / Nullable、特殊响应与 SSE、错误映射、注册结果一致性都有可观察的用例或检查。
+- [x] 实现完成后按文档约定同步 `docs/http-api.md` 与 `docs/frontend.md`（代码编辑期间不改文档）。
