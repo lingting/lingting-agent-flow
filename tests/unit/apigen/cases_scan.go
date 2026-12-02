@@ -7,7 +7,7 @@ import (
 	"github.com/lingting/agentflow/internal/testrunner"
 )
 
-// expectedRouteCount 是 V5 的覆盖基线：87 次方法注册（s0/p0.md §2.2）。
+// expectedRouteCount 是 V5 的覆盖基线：87 次方法注册。
 const expectedRouteCount = 87
 
 // apiPrefix 是全部接口路径的固定前缀。

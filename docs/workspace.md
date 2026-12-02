@@ -17,7 +17,7 @@ packages/                 生成产物与手写运行时：sdk-go（apikit / api
 configs/                  示例配置
 docs/                     工程文档
 tests/                    全部测试代码：Case 定义、注册表与共享辅助（无 `_test.go`）
-.steps/                   规划与阶段性成果文档（V1–V4 收口）
+.steps/                   规划与阶段性成果文档（V1–V5 收口）
 ```
 
 ## 2. 包职责

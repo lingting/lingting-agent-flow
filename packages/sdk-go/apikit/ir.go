@@ -3,8 +3,8 @@ package apikit
 // API 是生成器产出的接口元数据（IR）。
 //
 // IR 只包含字符串与枚举，不包含 go/types 对象：Go Builder（路由注册代码）与 TypeScript
-// Builder（SDK）消费同一份 IR，不各自扫描源码。字段按 p1.md §5.1 分组一次性定义，后续
-// 小节只填值、不改结构；本小节只填充被接通接口与它引用到的类型。
+// Builder（SDK）消费同一份 IR，不各自扫描源码。字段按四组（路由、类型、错误、错误码）
+// 一次性定义，小节只填值、不改结构。
 type API struct {
 	// Routes 是全部已声明的接口，按 Method + Path 稳定排序。
 	Routes []Route
@@ -35,7 +35,7 @@ type ErrorCode struct {
 
 // Route 描述一条已声明的接口。
 //
-// 它覆盖 p1.md §5.1 的路由、参数、响应与装配四组字段；错误映射是全局表，见 API.Errors。
+// 它覆盖路由、参数、响应与装配四组字段；错误映射是全局表，见 API.Errors。
 type Route struct {
 	// ID 是稳定标识：Method + 空格 + Path 模板。
 	ID string
@@ -154,7 +154,7 @@ type Field struct {
 	// Type 是字段的准确类型引用。
 	//
 	// 没有它，TypeScript Builder 只能解析 GoType 字符串；字符串解析无法区分具名类型与基础
-	// 类型，也无法展开容器元素，属于 p1.md §5.3 明令禁止的猜测。
+	// 类型，也无法展开容器元素，属于明令禁止的猜测（V5 要求要么准确生成，要么生成失败）。
 	Type TypeRef
 	// Options 是标签中的选项原文，例如 omitempty。
 	Options string

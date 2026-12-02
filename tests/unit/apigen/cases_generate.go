@@ -13,7 +13,7 @@ import (
 
 func runGenerateIsDeterministic(t *testrunner.Context) {
 	// 连续两次生成必须字节一致：产物不入库，确定性是唯一的"漂移门禁"等价方式
-	// （p1_决策1 D4、p1.md §11.3）。
+	// （V5 的生成物入库裁决：产物不入库，确定性即漂移门禁）。
 	first := generateInto(t, "first")
 	second := generateInto(t, "second")
 	if len(first) == 0 {

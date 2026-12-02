@@ -33,7 +33,7 @@ func runErrorsPlaceSpecificBeforeBroad(t *testrunner.Context) {
 	api := buildAPI(t)
 	// 启动与重试流程会把底层错误包进自己的宽泛哨兵，因此更具体的 execution_not_persisted
 	// 规则必须排在 app.ErrTaskLaunchFailed / app.ErrTaskRetryFailed 之前。顺序错了，底层
-	// 更准确的结论会被吞成 execution_failed（s0/p11.md 根因 3）。
+	// 更准确的结论会被吞成 execution_failed（V5 §2.2 的错误表排序约定）。
 	specific := indexOfRule(api, "app.ErrTaskWorkspaceNotPersisted")
 	broad := []string{"app.ErrTaskLaunchFailed", "app.ErrTaskRetryFailed"}
 	if specific < 0 {

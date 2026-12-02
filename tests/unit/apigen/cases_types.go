@@ -44,7 +44,7 @@ func runTypesCarryFieldContracts(t *testrunner.Context) {
 		if field.GoType == "" {
 			t.Fatalf("字段 %s 缺少 Go 类型原文", field.Name)
 		}
-		// Type 是准确类型引用：TS Builder 不允许解析 GoType 字符串，这是 p1.md §5.3 的硬约束。
+		// Type 是准确类型引用：TS Builder 不允许解析 GoType 字符串（V5 §2.4 的硬约束）。
 		if field.Type.Kind == "" {
 			t.Fatalf("字段 %s 缺少类型引用", field.Name)
 		}

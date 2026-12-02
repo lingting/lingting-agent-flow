@@ -11,6 +11,7 @@ AgentFlow 是一个本地优先的 AI 编码工作流编排器，使用 Go 实�
 接口形态与命令行都会继续变化，任何提前写出的使用步骤都会很快失效。
 
 已完成的进展与后续计划以 [`.steps/`](.steps) 为准，尤其是
+[`.steps/V5-final.md`](.steps/V5-final.md)（V5 最终状态：类型化 Handler 与统一 TypeScript SDK）、
 [`.steps/V4-final.md`](.steps/V4-final.md)（V4 最终状态：唯一测试执行入口、并发额度与 worker 池）、
 [`.steps/V3-final.md`](.steps/V3-final.md)（V3 最终状态：统一测试执行器）、
 [`.steps/V2-final.md`](.steps/V2-final.md)（V2 最终状态）与
@@ -44,6 +45,7 @@ AgentFlow 是一个本地优先的 AI 编码工作流编排器，使用 Go 实�
 | [.steps/V2-final.md](.steps/V2-final.md) | V2 最终产品状态与遗留事项 |
 | [.steps/V3-final.md](.steps/V3-final.md) | V3 最终状态：统一测试执行器、已接受的能力回退与遗留事项（阶段文档已归档删除） |
 | [.steps/V4-final.md](.steps/V4-final.md) | V4 最终状态：唯一测试执行入口、并发额度与 worker 池、遗留事项（阶段文档已归档删除） |
+| [.steps/V5-final.md](.steps/V5-final.md) | V5 最终状态：类型化 Handler 与统一 TypeScript SDK、行为变更与遗留事项（阶段文档已归档删除） |
 
 ## 许可证
 许可证将在首次公开发布前确定。

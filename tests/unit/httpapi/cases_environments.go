@@ -473,7 +473,7 @@ func runEnvironmentUnknownSubPathsAreNotFound(t *testrunner.Context) {
 	// 版本集合只接受 POST：读取它属于方法错误，不是资源不存在。
 	//
 	// 该接口需要写能力，而本 fixture 只注入了只读查询服务：依赖可用性判定先于方法判定
-	// （p1_决策1 D6），因此这里得到的是"依赖缺失 503"而不是 405。405 由
+	// （V5 §6.1 的"依赖判定先于方法判定"），因此这里得到的是"依赖缺失 503"而不是 405。405 由
 	// runEnvironmentVersionsRejectsGet 在注入了写能力的 fixture 上覆盖。
 	recorder := doRequest(
 		t,
