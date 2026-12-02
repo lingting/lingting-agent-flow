@@ -312,8 +312,13 @@ test.describe("恢复入口与资格联动", () => {
     await expect(page.getByText(/执行状态：执行中/)).toBeVisible();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("/api/v1/tasks/task-1/resume-workflow");
-    // 只发送服务端支持的参数：执行记录标识来自资格快照
-    expect(calls[0]?.body).toEqual({ run_id: "run-1" });
+    // 只发送服务端支持的参数：执行记录标识来自资格快照，其余字段以零值显式提交（p9 裁决）。
+    expect(calls[0]?.body).toEqual({
+      prompt: "",
+      run_id: "run-1",
+      timeout_seconds: 0,
+      validation_timeout_seconds: 0,
+    });
     // 请求已受理不被表述为任务完成
     await expect(page.getByText(/不代表任务已完成/).first()).toBeVisible();
   });

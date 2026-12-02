@@ -176,7 +176,8 @@ describe("规划接口请求", () => {
     const { data } = await api.planningSession.list({ project_id: "demo service" });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/v1/planning/sessions?project_id=demo%20service");
+    // 查询参数由 URLSearchParams 编码：空格按 application/x-www-form-urlencoded 写成 `+`。
+    expect(url).toBe("/api/v1/planning/sessions?project_id=demo+service");
     expect(init.method ?? "GET").toBe("GET");
     expect(data.records).toHaveLength(1);
   });
@@ -250,7 +251,7 @@ describe("规划接口请求", () => {
     expect(JSON.parse(init.body as string)).toEqual({ host_id: "" });
   });
 
-  it("显式重试只发送非空字段", async () => {
+  it("显式重试把空字段写成零值，非空字段原样提交", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleAnalysisResponse()));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -266,7 +267,8 @@ describe("规划接口请求", () => {
     const first = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(first[0]).toBe("/api/v1/planning/sessions/session-1/analysis/retry");
     expect(first[1].method).toBe("POST");
-    expect(JSON.parse(first[1].body as string)).toEqual({});
+    // 未填写的字段以零值显式提交（p9 裁决），不是从请求体里删除。
+    expect(JSON.parse(first[1].body as string)).toEqual({ content: "", host_id: "" });
 
     const second = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     const secondInit = second[1];

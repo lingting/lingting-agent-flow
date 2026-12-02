@@ -148,7 +148,7 @@ describe("确认接口路径", () => {
 });
 
 describe("确认接口请求", () => {
-  it("只提交 revision_id 与可选 host_id", async () => {
+  it("提交 revision_id，host_id 为空时以零值提交", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleConfirmResponse(), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -159,12 +159,13 @@ describe("确认接口请求", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/v1/planning/sessions/session-1/confirm");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body as string)).toEqual({ revision_id: "revision-2" });
+    // 服务端 host_id 是非指针字段：省略与空串等价，这里显式提交零值（p9 裁决）。
+    expect(JSON.parse(init.body as string)).toEqual({ host_id: "", revision_id: "revision-2" });
     expect(data.tasks).toHaveLength(2);
     expect(data.requirement.status).toBe("queued");
   });
 
-  it("显式给出执行节点时一并提交，空白节点不提交", async () => {
+  it("显式给出执行节点时原样提交，空白节点写成空串", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(sampleConfirmResponse(), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -183,7 +184,11 @@ describe("确认接口请求", () => {
       sessionID: "session-1",
     });
     const [, withoutHost] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
-    expect(JSON.parse(withoutHost.body as string)).toEqual({ revision_id: "revision-2" });
+    // 空白节点不猜默认值，但仍以零值显式出现（p9 裁决）。
+    expect(JSON.parse(withoutHost.body as string)).toEqual({
+      host_id: "",
+      revision_id: "revision-2",
+    });
   });
 
   it("需求详情与项目需求列表使用只读 GET", async () => {

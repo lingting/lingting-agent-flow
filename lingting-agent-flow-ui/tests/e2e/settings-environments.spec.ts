@@ -230,7 +230,9 @@ async function openSettings(page: Page) {
 
 /** 选择执行节点 */
 async function selectHost(page: Page, label: RegExp) {
-  await page.getByLabel("执行节点").click();
+  // 按 combobox 角色定位：不可用按钮的 DisabledActionHint 也带 aria-label，包含"执行节点"
+  // 字样，getByLabel 会同时命中两个元素。
+  await page.getByRole("combobox", { name: "执行节点" }).click();
   // 下拉选项的 title 属性是"是否可用于环境操作"的说明，因此按可见选项文本定位，
   // 而不是按 title 或可访问名（后者由 aria 层渲染，可能处于隐藏状态）。
   await page.locator(".ant-select-item-option").filter({ hasText: label }).click();
@@ -256,8 +258,8 @@ test("设置页承载环境管理且独立环境导航入口已移除", async ({
   // 独立入口必须消失：菜单里只有设置，没有"环境"。
   await expect(page.getByRole("menuitem", { name: "环境" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "设置" })).toHaveCount(1);
-  // 环境管理确实在设置页内，而不是跳转到另一个页面。
-  await expect(page.getByText("环境按执行节点隔离")).toBeVisible();
+  // 环境管理确实在设置页内，而不是跳转到另一个页面：标题与基础配置面板同页呈现。
+  await expect(page.getByRole("heading", { name: "基础配置" })).toBeVisible();
 });
 
 test("执行节点选择展示真实可用性，且不自动选中默认节点", async ({ page }) => {
@@ -266,9 +268,9 @@ test("执行节点选择展示真实可用性，且不自动选中默认节点",
   await openSettings(page);
 
   // 尚未选择节点时不发起环境查询：环境属于具体节点，不猜默认值。
-  await expect(page.getByText("选择执行节点后会查询该节点上真实存在的环境与版本。")).toBeVisible();
+  await expect(page.getByText("该节点还没有环境记录")).toHaveCount(0);
 
-  await page.getByLabel("执行节点").click();
+  await page.getByRole("combobox", { name: "执行节点" }).click();
   const options = page.locator(".ant-select-item-option");
   await expect(
     options.filter({ hasText: /构建机（10\.0\.0\.11:22）· 可用于环境操作/ }),

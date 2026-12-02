@@ -17,7 +17,8 @@ function panel(page: Page) {
 /** 打开需求页并选中指定需求 */
 async function openRequirement(page: Page, requirementID: string) {
   await page.goto(`/requirements?requirement_id=${encodeURIComponent(requirementID)}`);
-  await expect(page.getByText("需求与真实进度")).toBeVisible();
+  // 页面就绪的判据是固定的表头，不是已被移除的说明块标题。
+  await expect(page.getByRole("columnheader", { name: "业务状态" })).toBeVisible();
 }
 
 /** 一个包含三个任务的需求 */

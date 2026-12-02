@@ -199,7 +199,9 @@ describe("项目表单转换", () => {
     expect(joinCacheTypes([])).toBeUndefined();
   });
 
-  it("新增请求省略空的可选字段", () => {
+  it("新增请求把空的可选字段显式写成零值", () => {
+    // p9 裁决：服务端请求体字段都是非指针类型，省略与传零值等价；SDK 按 Go 字段声明把它们
+    // 标成必填，因此这里断言"零值显式出现"，而不是旧实现的"删除空字段"。
     const request = toCreateProjectRequest({
       base_branch: " main ",
       caches: "  ",
@@ -212,14 +214,31 @@ describe("项目表单转换", () => {
     });
     expect(request).toEqual({
       base_branch: "main",
+      caches: [],
+      default_host_id: "",
       environment: "go",
+      environment_version: "",
       id: "demo-service",
       name: "示例服务",
       repository_url: "ssh://git.example.com/team/repo",
+      work_dir: "",
     });
-    expect(request).not.toHaveProperty("caches");
-    expect(request).not.toHaveProperty("environment_version");
-    expect(request).not.toHaveProperty("work_dir");
+  });
+
+  it("新增请求原样提交非空的默认执行节点", () => {
+    const request = toCreateProjectRequest({
+      base_branch: "main",
+      caches: "go-mod",
+      default_host_id: " host-1 ",
+      environment: "go",
+      environment_version: "v0001",
+      id: "demo-service",
+      name: "示例服务",
+      repository_url: "ssh://git.example.com/team/repo",
+      work_dir: "/workspace/project",
+    });
+    expect(request.default_host_id).toBe("host-1");
+    expect(request.caches).toEqual(["go-mod"]);
   });
 
   it("更新请求不包含项目标识", () => {
@@ -506,7 +525,8 @@ describe("项目字段的取值来源说明", () => {
 });
 
 describe("项目默认执行节点", () => {
-  it("未设置默认节点时新增请求不提交该字段", () => {
+  it("未设置默认节点时新增请求以空串提交该字段", () => {
+    // 默认节点是可选配置，但服务端字段是非指针类型：省略与空串等价（p9 裁决）。
     const request = toCreateProjectRequest({
       base_branch: "main",
       environment: "go",
@@ -514,7 +534,7 @@ describe("项目默认执行节点", () => {
       name: "示例服务",
       repository_url: "ssh://git.example.com/team/repo",
     });
-    expect(request).not.toHaveProperty("default_host_id");
+    expect(request.default_host_id).toBe("");
   });
 
   it("选择默认节点时新增请求提交归一化后的标识", () => {

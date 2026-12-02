@@ -36,7 +36,8 @@ test.describe("API 连接状态", () => {
     await page.goto("/overview");
 
     await expect(page.getByText("已连接", { exact: true })).toBeVisible();
-    await expect(page.getByText("后端连接")).toBeVisible();
+    // 检查项名称来自服务端 check.name，`http_api` 的展示名是「HTTP API」。
+    await expect(page.getByText("HTTP API", { exact: true })).toBeVisible();
     await expect(page.getByText("SQLite 数据库")).toBeVisible();
     await expect(page.getByText("正常").first()).toBeVisible();
   });

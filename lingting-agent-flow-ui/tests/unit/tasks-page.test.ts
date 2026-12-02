@@ -143,10 +143,11 @@ describe("创建任务请求转换", () => {
     expect(request.acceptance_criteria).toEqual(["构建通过", "测试通过"]);
   });
 
-  it("省略空的可选字段而不是发送空字符串", () => {
+  it("空的可选字段显式写成零值而不是省略", () => {
+    // p9 裁决：SDK 按 Go 字段声明把非指针字段标成必填，省略与传零值在服务端等价。
     const request = toCreateTaskRequest(formValues());
-    expect(request).not.toHaveProperty("validator_role_id");
-    expect(request).not.toHaveProperty("environment_version");
+    expect(request.validator_role_id).toBe("");
+    expect(request.environment_version).toBe("");
   });
 
   it("项目标识是必填字段：原样透传并交由服务端判定", () => {
@@ -165,13 +166,15 @@ describe("创建任务请求转换", () => {
     }
   });
 
-  it("空的多行输入转换为 undefined 而不是空数组", () => {
+  it("空的多行输入在请求体里写成空数组而不是省略字段", () => {
+    // 拆分函数仍对"全空白输入"返回 undefined（表单层语义），但请求体构造器把它落成空数组：
+    // 服务端字段是非指针切片，省略与空数组等价，显式给零值不再依赖隐式约定。
     const request = toCreateTaskRequest({
       ...formValues(),
       commands: "  \n ",
       acceptance_criteria: "",
     });
-    expect(request.commands).toBeUndefined();
-    expect(request.acceptance_criteria).toBeUndefined();
+    expect(request.commands).toEqual([]);
+    expect(request.acceptance_criteria).toEqual([]);
   });
 });

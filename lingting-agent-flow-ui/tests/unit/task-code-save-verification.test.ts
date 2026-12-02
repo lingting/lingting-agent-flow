@@ -102,7 +102,7 @@ describe("核验路径", () => {
 });
 
 describe("核验请求", () => {
-  it("只发出一次 POST，请求体为空对象，路径指向该记录", async () => {
+  it("只发出一次 POST，请求体为显式零值，路径指向该记录", async () => {
     const spy = vi.fn(async () => jsonResponse(verifyResponse()));
     vi.stubGlobal("fetch", spy);
 
@@ -117,9 +117,9 @@ describe("核验请求", () => {
     });
     expect(spy).toHaveBeenCalledTimes(1);
     const [target, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
-    // 容器与工作区由服务端确定：前端不猜测、不拼造，请求体固定为空对象。
+    // 容器与工作区由服务端确定：前端不猜测、不拼造，只以零值占位（p9 裁决）。
     expect(target).toBe("/api/v1/tasks/task-1/code-saves/record-1/verify-code-save");
-    expect(init.body).toBe("{}");
+    expect(init.body).toBe(JSON.stringify({ container_id: "", work_dir: "" }));
     expect(init.method).toBe("POST");
     expect(data.persisted).toBe(true);
   });

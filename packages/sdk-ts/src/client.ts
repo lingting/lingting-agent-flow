@@ -149,7 +149,9 @@ export type Transport = {
 /** 按选项构造传输层 */
 export function createTransport(options: ClientOptions = {}): Transport {
   const defaultTimeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+  // fetch 在每次请求时解析：调用方（含测试替身）替换全局 fetch 后立即生效，不在构造
+  // 传输层时固化成引用。bind 保留 this——浏览器里裸调用 window.fetch 会抛 Illegal invocation。
+  const resolveFetch = (): typeof fetch => (options.fetch ?? globalThis.fetch).bind(globalThis);
   const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
   const extraHeaders = options.headers ?? {};
 
@@ -182,7 +184,7 @@ export function createTransport(options: ClientOptions = {}): Transport {
       const timeoutMs = callOptions.timeoutMs ?? defaultTimeout;
       const { response, body } = await send({
         body: request?.body,
-        fetchImpl,
+        fetchImpl: resolveFetch(),
         headers: { ...extraHeaders, ...request?.headers },
         method,
         path,

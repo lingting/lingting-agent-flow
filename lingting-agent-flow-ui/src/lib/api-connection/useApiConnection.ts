@@ -40,6 +40,16 @@ function toApiError(error: unknown) {
 }
 
 /**
+ * 把 503 探针结果转成一句可读说明。
+ *
+ * 优先使用服务端给出的失败项说明；全部检查项都通过时说明整体状态非 ok，不伪造原因。
+ */
+function degradedMessage(health: Health): string {
+  const failed = health.checks.find((check) => check.status !== "pass" && check.message);
+  return failed?.message ?? `健康检查未通过（服务端状态 ${health.status}）`;
+}
+
+/**
  * 维护前端与 AgentFlow HTTP API 的连接状态。
  *
  * - 首次检查完成前状态为 `checking`，不假定已连接。
@@ -57,8 +67,19 @@ export function useApiConnection(options: UseApiConnectionOptions = {}) {
     controllerRef.current = controller;
     setState((previous) => ({ ...previous, status: "checking" }));
     try {
-      const { data } = await api.health.check({ signal: controller.signal });
+      const { data, status } = await api.health.check({ signal: controller.signal });
       if (controller.signal.aborted) return;
+      // 探针接口把 200 / 503 都当作成功返回：503 表示服务可达但依赖 degraded，页面
+      // 必须按"未连接"处理，不能因为请求没抛错就显示已连接。
+      if (status !== 200) {
+        setState({
+          checkedAt: new Date(),
+          error: new ApiError("http", degradedMessage(data), { body: data, status }),
+          health: data,
+          status: "disconnected",
+        });
+        return;
+      }
       setState({ checkedAt: new Date(), health: data, status: "connected" });
     } catch (error) {
       if (controller.signal.aborted) return;

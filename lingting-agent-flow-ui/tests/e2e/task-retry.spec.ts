@@ -284,8 +284,13 @@ test.describe("重试资格与入口可用性", () => {
     await expect(page.getByText(/run-retry-1/)).toBeVisible();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("/api/v1/tasks/task-1/retry");
-    // 只发送服务端支持的执行参数：默认不附加任何额外字段
-    expect(calls[0]?.body).toEqual({});
+    // 只发送服务端支持的执行参数：未设置的字段以零值显式提交（p9 裁决），不夹带其它键。
+    expect(calls[0]?.body).toEqual({
+      plan_timeout_seconds: 0,
+      prompt: "",
+      timeout_seconds: 0,
+      validation_timeout_seconds: 0,
+    });
   });
 
   test("can_retry=false 时展示全部阻塞原因且操作不可用", async ({ page }) => {

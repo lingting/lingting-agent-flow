@@ -592,8 +592,9 @@ test.describe("创建任务时的项目配置继承与显式覆盖", () => {
     expect(body.base_branch).toBe("main");
     expect(body.environment).toBe("go");
     expect(body.environment_version).toBe("v0001");
-    // 表单没有缓存类型入口，缓存类型只能由服务端从项目继承，不能出现在请求体里。
-    expect(body).not.toHaveProperty("caches");
-    expect(body).not.toHaveProperty("work_dir");
+    // 表单没有缓存类型与工作目录入口：前端提交零值（p9 裁决），服务端按 inheritList /
+    // firstNonBlank 从项目继承，因此请求体里必须是空的零值而不是继承后的真实取值。
+    expect(body.caches).toEqual([]);
+    expect(body.work_dir).toBe("");
   });
 });

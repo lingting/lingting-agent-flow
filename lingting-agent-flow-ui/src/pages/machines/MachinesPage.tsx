@@ -1,6 +1,6 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import type { ActionType } from "@ant-design/pro-components";
-import { Flex, Modal, Space, Tooltip, Typography, message } from "antd";
+import { Flex, Modal, Space, Tooltip, Typography } from "antd";
 import {
   Button,
   DictTag,
@@ -8,6 +8,7 @@ import {
   type ExTableColumn,
   ExTable,
   LinkButton,
+  message,
 } from "lingting-react-ui";
 import { useCallback, useMemo, useRef, useState } from "react";
 

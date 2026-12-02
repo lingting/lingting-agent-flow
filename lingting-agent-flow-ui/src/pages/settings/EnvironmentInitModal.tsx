@@ -8,7 +8,8 @@
  * 可同时创建的语言环境只能来自服务端内置模板：语言环境模板（Dockerfile 与定义清单）
  * 由服务端生成，前端只提交模板名称，不拼装 Dockerfile 替代模板。
  */
-import { Flex, Modal, Select, Typography, message } from "antd";
+import { Flex, Modal, Select, Typography } from "antd";
+import { message } from "lingting-react-ui";
 import { useState } from "react";
 
 import type { EnvironmentInitResponse, HostResponse } from "@agentflow/api";

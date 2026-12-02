@@ -4,36 +4,22 @@ import { expect, test, type Page } from "@playwright/test";
  * 一级路由与对应的导航标签、页面标题。
  *
  * 环境管理已经并入设置中心（`V2-M1-E1`），独立的环境导航入口被移除；需求工作台
- * （`V2-M3-E2`）与需求页（`V2-M5`）作为一级入口加入。因此这里共有七个一级路由；
- * 设置页正文断言使用与接口状态无关的固定文案。
+ * （`V2-M3-E2`）与需求页（`V2-M5`）作为一级入口加入，角色管理随后独立成菜单页。
+ * 因此这里共有八个一级路由。
+ *
+ * 正文断言只使用**与接口状态无关**的固定结构文案：这些用例不 stub 任何接口，页面在
+ * 后端不可达时会渲染错误提示，断言依赖接口数据的文案会把"后端没起"当成布局缺陷。
  */
 const ROUTES = [
-  {
-    path: "/overview",
-    label: "概览",
-    text: "AgentFlow 的总览入口，用于汇总需求、任务与执行状态。",
-  },
-  { path: "/planning", label: "需求工作台", text: "需求工作台" },
-  { path: "/requirements", label: "需求", text: "需求与真实进度" },
+  { path: "/overview", label: "概览", text: "健康检查" },
+  { path: "/planning", label: "需求工作台", text: "规划上下文" },
+  { path: "/requirements", label: "需求", text: "业务状态" },
   { path: "/tasks", label: "任务", text: "创建任务" },
-  { path: "/projects", label: "项目", text: "项目的作用" },
-  { path: "/machines", label: "机器", text: "执行机器管理将在后续步骤实现。" },
+  { path: "/projects", label: "项目", text: "仓库地址" },
+  { path: "/machines", label: "机器", text: "节点名称" },
+  { path: "/roles", label: "角色", text: "禁用角色仍显示在列表中，但不能用于新任务。" },
   { path: "/settings", label: "设置", text: "环境管理" },
 ] as const;
-
-/**
- * 暂不从布局用例断言正文的路由。
- *
- * `/machines` 已升级为真实的执行节点管理页（`src/pages/machines/MachinesPage.tsx`），
- * 原来那句「执行机器管理将在后续步骤实现。」的占位文案已不存在；该页正文取决于
- * `/api/v1/hosts` 的真实响应，需要在补齐成功响应 stub 之后再恢复正文断言。
- *
- * TODO：补齐 machines 页的正文断言后，把该路由从本清单移除。
- */
-const ROUTES_PENDING_TEXT: readonly string[] = ["/machines"];
-
-/** 参与正文断言的路由：与 `ROUTES` 的差异只来自上面的待补清单 */
-const ROUTES_WITH_TEXT = ROUTES.filter((route) => !ROUTES_PENDING_TEXT.includes(route.path));
 
 /** 收集页面渲染期间的脚本错误，用于断言不存在 React 渲染错误 */
 function collectPageErrors(page: Page) {
@@ -67,10 +53,8 @@ test.describe("基础布局", () => {
       await page.goto(route.path);
 
       await expect(page).toHaveURL(new RegExp(`${route.path}$`));
-      // 正文断言只覆盖仍在断言占位文案的路由；/machines 的正文等待补齐 stub 后再断言。
-      if (ROUTES_WITH_TEXT.includes(route)) {
-        await expect(page.locator("main")).toContainText(route.text);
-      }
+      // 正文断言使用与接口状态无关的固定结构文案。
+      await expect(page.locator("main")).toContainText(route.text);
       await expect(page.locator(".ant-menu-item-selected")).toHaveText(route.label);
       await expect(page).toHaveTitle(`AgentFlow - ${route.label}`);
       await expectNoHorizontalOverflow(page);
@@ -92,8 +76,8 @@ test.describe("基础布局", () => {
 
     await expect(page).toHaveURL(/\/projects$/);
     await expect(page.locator(".ant-menu-item-selected")).toHaveText("项目");
-    // 项目页已由占位页升级为真实管理页：正文断言使用与接口状态无关的固定说明。
-    await expect(page.locator("main")).toContainText("项目的作用");
+    // 项目页正文断言使用与接口状态无关的固定结构文案（表头）。
+    await expect(page.locator("main")).toContainText("仓库地址");
   });
 
   test("未知路径显示 404 页面", async ({ page }) => {

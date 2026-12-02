@@ -6,9 +6,10 @@
 > 迁移）、`s0/p5.md`（只读接口批次）、`s0/p6.md`（资源写路径与任务执行批次）、`s0/p7.md`（环境 / 规划 / 需求 /
 > 项目执行批次）、`s0/p8.md`（TypeScript SDK 生成）、`s0/p9.md`（前端全量迁移与手写 API 定义删除）、
 > `s0/p10.md`（旧定义清理、生成门禁收口与文档同步）、`s0/p11.md`（s0 收口验收与生成器用例补齐）、
-> `s0/p12.md`（SDK 错误码面与 SSE 帧解析收口）、`s0/p13.md`（文档同步与 V5 §5 静态验收勾选）已实现。
-> s0 路线裁决见 `s0/p1.md` 与 `s0/p1_决策1.md`（D1–D7）；`local` / `e2e` / `frontend` / `selfcheck`
-> 四个测试类别各留待后续小节。
+> `s0/p12.md`（SDK 错误码面与 SSE 帧解析收口）、`s0/p13.md`（文档同步与 V5 §5 静态验收勾选）、
+> `s0/p14.md`（`local` 类别验收）、`s0/p15.md`（`e2e` 类别验收）、`s0/p16.md`（`frontend` 类别验收与
+> V5 §5.4 第四条）、`s0/p17.md`（`selfcheck` 类别验收）已实现并通过验收；V5 §5 四条现已全部勾选。
+> s0 路线裁决见 `s0/p1.md` 与 `s0/p1_决策1.md`（D1–D7）。
 
 ## 1. 作用与交付终点
 
@@ -82,6 +83,10 @@ Web 模块调用生成入口 / 前端只使用 SDK
 - [x] **s0/p11 s0 收口验收与生成器用例补齐** —— 运行 `unit` 类别取得 p10 交接的真实通过率并修掉 11 条未通过：`apikit.Rule.matches` 的 `errors.As` 目标改为 `**T`（此前类型规则遇到 `*app.EnvironmentInitError` 必然 panic）、错误表把 `execution_not_persisted` 整组排到宽泛包装哨兵之前、`operation_result` 断言改为重新序列化后解码到具体类型、环境版本集合的 405 拆成只读装配 503 与写装配 405 两条用例；新增 `tests/unit/apigen`（27 条）覆盖 DSL 扫描、签名与占位符、响应标记、类型映射、错误表与生成确定性，补上 `p1.md` §12 的测试落点。〔验收见 [`s0/p11.md`](s0/p11.md) §6〕
 - [x] **s0/p12 SDK 错误码面与 SSE 帧解析收口** —— `apikit.API` 增加错误代码集合（13 个 `Code*` 常量，不带状态码），`internal/apigen` 按"导出 + `Code` 前缀 + 字符串常量"提取并新增 `error_codes.gen.ts`（`API_ERROR_CODES` + `ApiErrorCode`），清单与摘要覆盖代码集合；前端三个手写错误码常量改为读生成取值，SSE 帧 JSON 解析从页面收回 SDK 的 `parseEventData`。只补齐 V5 §5 中不依赖运行测试的条目，未改测试、未运行测试。〔验收见 [`s0/p12.md`](s0/p12.md) §6〕
 - [x] **s0/p13 文档同步与 V5 §5 静态验收勾选** —— `docs/http-api.md` 的接口清单补齐到全部 87 条方法与路径（此前只有 61 条，且环境与代码保存核验的路径参数名与真实路由不一致），新增概览汇总、任务容器与续跑资格、执行记录只读查询、事件时间线与 SSE、修复周期五块；`docs/frontend.md` §3 登记 `API_ERROR_CODES` / `ApiErrorCode` 与 `parseEventData` 的职责分工；`docs/workspace.md` 产物表补 `error_codes.gen.ts`。V5 §5.1、§5.2、§5.4 前三条与 §5.5 三条按静态复核结果勾选，§5.4 第四条（`pnpm check` 与前端用例）留待 `frontend` 类别小节。未改代码与测试、未运行测试。〔验收见 [`s0/p13.md`](s0/p13.md) §6〕
+- [x] **s0/p14 `local` 类别验收** —— 本机集成用例 183 条（9 个分组）。静态核对显示本类别不导入 `internal/httpapi` / `internal/httpserver` / `apiroutes`，且依赖的 `app` / `domain` / `storage` / `sshclient` / `docker` / `execenv` / `testrunner` 在 V5 中零变更。经用户授权执行 `make gen` + `make test-cases TEST_KIND=local`（run-id `20261202t053902z-3deb`）：183 通过 / 0 失败 / 0 跳过 / 0 panic / 0 超时 / 0 异常，零残留 `passed`，耗时 6.9s；无失败、无代码改动。方案与静态核对见 [`s0/p14.md`](s0/p14.md) §3、§5。〔验收见 [`s0/p14.md`](s0/p14.md) §6、运行记录 §7〕
+- [x] **s0/p15 `e2e` 类别验收** —— CLI 端到端 64 条。与本机其他类别不同，`internal/cli/task_workflow_client.go` 通过 `httpapi.PathTasks`（7 处）间接耦合 V5 的路径常量，是本机可跑类别里唯一与改动面有静态交集的一层；同时核对 CLI 的 `workflowAPIError` 与 `apikit.ErrorResponse` 的 JSON 契约一致。经用户授权执行 `make gen` + `make test-cases TEST_KIND=e2e`（run-id `20261202t054339z-7766`）：64 通过 / 0 失败 / 0 跳过 / 0 panic / 0 超时 / 0 异常，零残留 `passed`，耗时 1.1s；CLI 仍能解析 `error.code` / `error.message`，无失败、无代码改动。方案见 [`s0/p15.md`](s0/p15.md) §3、§5。〔验收见 [`s0/p15.md`](s0/p15.md) §6、运行记录 §7〕
+- [x] **s0/p16 `frontend` 类别验收与 V5 §5.4 第四条** —— 前端 37 条用例（9 个领域分组）+ `pnpm check` + `check-frontend-clean.sh` + `pnpm build` + `make web-verify`。首轮 17 条失败定位出三类根因并全部修掉：SDK 在构造时固化 `fetch` 导致测试替身失效、请求体「删除空字段」断言与 p9 零值裁决冲突、Playwright 断言的占位文案在 11-24 的 `9b365f0` 已被删除；期间还修掉两处 V5 引入的真实回归（健康检查 503 被当作已连接、antd 静态 `message` 绕过 `App` 上下文）。经用户授权重跑：`pnpm check` 通过、`check-frontend-clean.sh` 通过（`vp fmt` / `vp lint --fix` 无残留改动）、`pnpm build` + `make web-verify` 通过、`frontend` 类别 37 通过 / 0 失败 / 0 跳过 / 零残留（run-id `20261202t065520z-c069`，`--parallel 4` 与 CI 同口径）。V5 §5.4 第四条据此勾选。〔验收见 [`s0/p16.md`](s0/p16.md) §6、运行记录 §7〕
+- [x] **s0/p17 `selfcheck` 类别验收** —— 执行器与资源自检 71 条（`selfcheck` 3 / `resourcecheck` 9 / `concurrencycheck` 58 / `pilot` 1）。验证的是"验证手段本身"：跳过不计为通过、零残留终检、调度语义、真实服务进程启停。经用户授权执行 `make gen` + `make build` + `make test-cases TEST_KIND=selfcheck`（run-id `20261202t072253z-001c`）：68 通过 / 0 失败 / 3 跳过 / 0 panic / 0 超时 / 0 异常，零残留 `passed`，耗时 5.3s；3 条跳过（2 条 Unix 平台限制 + 1 条故意跳过）与方案预测完全一致；`pilot/server-shutdown` 以真实 `bin/agentflow.exe` 起进程、`/api/v1/health` 就绪、优雅关闭并完成资源自证，是 V5 唯一一处"生成路由被真实二进制加载"的验证点。无失败、无代码改动。方案见 [`s0/p17.md`](s0/p17.md) §3、§5。〔验收见 [`s0/p17.md`](s0/p17.md) §6、运行记录 §7〕
 
 口径：
 
@@ -129,7 +134,7 @@ Web 模块调用生成入口 / 前端只使用 SDK
 - [x] 所有业务页面、Hooks 与测试只使用生成 SDK；服务端 Request / Response 类型不再来自手写 `types.ts`。
 - [x] 不再维护手写 Endpoint / Path 清单，调用代码中不存在自行拼接的 `/api/v1/...` 路径。
 - [x] 不通过 `any`、强制类型断言或重复转换掩盖 SDK 类型不一致。
-- [ ] `pnpm check`、前端生产构建与前端用例通过（测试按 `docs/testing.md` 的授权规则在验证会话中执行）。
+- [x] `pnpm check`、前端生产构建与前端用例通过（测试按 `docs/testing.md` 的授权规则在验证会话中执行）。
 
 ### 5.5 生成与门禁
 
