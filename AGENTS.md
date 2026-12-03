@@ -93,6 +93,14 @@
   （见 [docs/testing.md](docs/testing.md)）。
 - 文档只描述已实现的能力，不提前声明尚未落地的命令或接口；代码编辑期间不改文档。
 
+## 路线图文档
+
+- `.steps/` 下的任何路线图文档（版本 `README.md`、步骤 `p0.md`、小节 `p$k.md`、决策 `p$k_决策$m.md`
+  及其附件）必须按 [`.steps/roadmap.md`](.steps/roadmap.md) 生成：目录与命名、每类文件的章节结构、
+  生成顺序（先写方案与决策点、裁决后再执行）、`- [ ]` / `- [x]` 勾选与可观察验收，全部以该规则为准。
+- 不得自创章节结构、跳过决策点直接开工，也不得用「基本完成」「大致可用」代替可观察验收。
+- 与本文件其他规则冲突时，以本文件的硬性红线与数据库约束为准，冲突点先反馈用户裁决。
+
 ## 索引
 
 | 需要了解 | 查阅 |
@@ -110,6 +118,7 @@
 | 运行手册：启动前提、停止语义、结果不明处置、备份恢复、故障排查 | [docs/runbook.md](docs/runbook.md) |
 | 第三方组件替换自研实现的评估结论 | [docs/component-evaluations/](docs/component-evaluations/) |
 | 项目当前阶段与里程碑 | [README.md](README.md)、[.steps/](.steps) |
+| 路线图文档规范（目录、章节结构、生成顺序、验收） | [.steps/roadmap.md](.steps/roadmap.md) |
 
 
 ## 项目发布阶段与兼容性政策
