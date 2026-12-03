@@ -27,13 +27,10 @@ var (
 
 // 原 TestTaskCreateValidatesBeforeExecution 校验任务创建在执行前完成配置校验。
 func runTaskCreateValidatesBeforeExecution(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := taskConfig(t, ws)
 	host := seedTaskPrerequisites(t)
 	code, stdout, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--description", "为项目补充功能",
 		"--host", host.ID.String(),
@@ -66,8 +63,6 @@ func runTaskCreateValidatesBeforeExecution(t *testrunner.Context) {
 
 // 原 TestTaskCreateRejectsMissingConfiguration 校验缺少必填配置时直接失败。
 func runTaskCreateRejectsMissingConfiguration(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := taskConfig(t, ws)
 	host := seedTaskPrerequisites(t)
 	// 显式给出非法的环境名称：应在创建任务前失败，不创建任何容器与任务记录。
 	//
@@ -76,7 +71,6 @@ func runTaskCreateRejectsMissingConfiguration(t *testrunner.Context) {
 	code, _, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", host.ID.String(),
 		"--project", testkit.DefaultTestProjectID,
@@ -116,12 +110,9 @@ func runTaskCreateRejectsMissingConfiguration(t *testrunner.Context) {
 
 // 原 TestTaskCreateIsIdempotent 校验幂等键阻止重复创建任务。
 func runTaskCreateIsIdempotent(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := taskConfig(t, ws)
 	host := seedTaskPrerequisites(t)
 	args := []string{
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", host.ID.String(),
 		"--project", testkit.DefaultTestProjectID,
@@ -147,13 +138,10 @@ func runTaskCreateIsIdempotent(t *testrunner.Context) {
 
 // 原 TestTaskListAndGet 校验任务查询命令。
 func runTaskListAndGet(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := taskConfig(t, ws)
 	host := seedTaskPrerequisites(t)
 	code, stdout, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", host.ID.String(),
 		"--project", testkit.DefaultTestProjectID,
@@ -168,7 +156,7 @@ func runTaskListAndGet(t *testrunner.Context) {
 	}
 	taskID := extractTaskID(t, stdout)
 
-	code, listOut, listErr := run(t, "task", "list", "--config", configPath)
+	code, listOut, listErr := run(t, "task", "list")
 	if code != 0 {
 		t.Fatalf("查询任务列表失败: %d %s", code, listErr)
 	}
@@ -176,7 +164,7 @@ func runTaskListAndGet(t *testrunner.Context) {
 		t.Fatalf("任务列表缺少任务 %s: %s", taskID, listOut)
 	}
 
-	code, getOut, getErr := run(t, "task", "get", taskID, "--config", configPath)
+	code, getOut, getErr := run(t, "task", "get", taskID)
 	if code != 0 {
 		t.Fatalf("查询任务详情失败: %d %s", code, getErr)
 	}
@@ -189,13 +177,10 @@ func runTaskListAndGet(t *testrunner.Context) {
 
 // 原 TestTaskCancelMarksRequest 校验取消命令记录取消请求。
 func runTaskCancelMarksRequest(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := taskConfig(t, ws)
 	host := seedTaskPrerequisites(t)
 	code, stdout, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", host.ID.String(),
 		"--project", testkit.DefaultTestProjectID,
@@ -209,7 +194,7 @@ func runTaskCancelMarksRequest(t *testrunner.Context) {
 		t.Fatalf("创建任务失败: %d %s", code, stderr)
 	}
 	taskID := extractTaskID(t, stdout)
-	code, cancelOut, cancelErr := run(t, "task", "cancel", taskID, "--config", configPath)
+	code, cancelOut, cancelErr := run(t, "task", "cancel", taskID)
 	if code != 0 {
 		t.Fatalf("取消任务失败: %d %s", code, cancelErr)
 	}
@@ -226,13 +211,10 @@ func runTaskCancelMarksRequest(t *testrunner.Context) {
 //
 // 该用例不启动服务：它确认命令不会在没有服务的情况下退回本机执行，也不会伪造进度。
 func runTaskRunRequiresServer(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := taskConfig(t, ws)
 	host := seedTaskPrerequisites(t)
 	code, stdout, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", host.ID.String(),
 		"--project", testkit.DefaultTestProjectID,
@@ -250,7 +232,6 @@ func runTaskRunRequiresServer(t *testrunner.Context) {
 	code, runOut, runErr := run(
 		t,
 		"task", "run", taskID,
-		"--config", configPath,
 		"--address", "127.0.0.1:1",
 	)
 	if code == 0 {

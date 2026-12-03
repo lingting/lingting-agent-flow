@@ -1,9 +1,9 @@
 /**
  * 设置中心「基础配置」面板。
  *
- * 职责：只读展示服务启动时实际生效的四项运行配置，不提供编辑、保存或重启入口。
- * 数据全部来自 `GET /api/v1/settings/config`：加载中、请求失败与成功是三种不同状态，
- * 失败时展示服务端原因，不用默认值或空字符串伪装成功。
+ * 职责：只读展示服务启动时从数据库配置表读出并生效的四项运行配置，不提供编辑、保存或
+ * 重启入口；修改配置需要改库后重启服务。数据全部来自 `GET /api/v1/settings/config`：
+ * 加载中、请求失败与成功是三种不同状态，失败时展示服务端原因，不用默认值或空字符串伪装成功。
  */
 import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Descriptions, Flex, Typography } from "antd";

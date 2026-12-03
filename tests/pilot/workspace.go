@@ -16,11 +16,6 @@ const (
 	serverBinaryName = "agentflow"
 	// serverBinaryNameWindows 是 Windows 下带扩展名的构建产物名。
 	serverBinaryNameWindows = "agentflow.exe"
-	// exampleConfigPath 是仓库内示例配置的相对路径。
-	//
-	// 示例配置不声明数据库与工作区路径：两者都由服务进程按 AGENTFLOW_HOME 解析，该变量是
-	// 编排进程按 worker 槽位注入的临时数据目录，用例读同一个变量定位数据库。
-	exampleConfigPath = "configs/example.yaml"
 	// healthPath 是被测服务的健康检查路径。
 	healthPath = "/api/v1/health"
 	// gracefulShutdownMarker 是服务走完优雅关闭时写入标准输出的标记。
@@ -85,12 +80,14 @@ func serverBinaryNameOn(goos string) string {
 // 端口写成 {port} 占位，由 service-process 提供者替换为它分配的空闲端口；--require-web-ui=false
 // 让试点只依赖 API 与进程生命周期，不依赖前端构建产物（R6 范围）。
 //
+// 配置不再来自文件：数据目录由提供者注入的 AGENTFLOW_HOME 决定，配置项由被测程序在空库上
+// 写入内置默认值，因此这里只需要监听地址与前端产物开关。
+//
 // 参数按空格分隔（契约规定），因此仓库路径不能含空格：试点在仓库路径含空格时会在分配阶段
 // 以"服务没有就绪"失败，不会静默换用别的配置。
 func serverArguments() string {
 	return strings.Join([]string{
 		"server",
-		"--config", filepath.Join(repositoryRoot(), exampleConfigPath),
 		"--address", "127.0.0.1:{port}",
 		"--require-web-ui=false",
 	}, " ")

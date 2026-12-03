@@ -17,8 +17,8 @@ import (
 
 // databasePath 返回被测服务实际使用的数据库文件路径。
 //
-// 示例配置不再声明数据库路径：服务按 AGENTFLOW_HOME 解析数据主目录，数据库落在该目录的
-// 默认文件名上。用例读的是编排进程注入的同一个变量，因此能核对服务是否真的落在测试数据目录里。
+// 数据库位置不由配置决定：服务按 AGENTFLOW_HOME 解析数据主目录，数据库落在该目录的默认
+// 文件名上。用例读的是编排进程注入的同一个变量，因此能核对服务是否真的落在测试数据目录里。
 func databasePath(c *testrunner.Context) string {
 	home := strings.TrimSpace(os.Getenv(testrunner.WorkerHomeEnv))
 	if home == "" {
@@ -29,7 +29,7 @@ func databasePath(c *testrunner.Context) string {
 
 // assertDatabaseCreated 确认服务进程真的在数据主目录内建了库。
 //
-// 它是"服务使用注入的数据主目录"的直接证据：配置里没有数据库路径，写错位置就找不到文件。
+// 它是"服务使用注入的数据主目录"的直接证据：配置表在数据库内，写错位置就找不到文件。
 func assertDatabaseCreated(c *testrunner.Context, path string) {
 	info, err := os.Stat(path)
 	if err != nil {

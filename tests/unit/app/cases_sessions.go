@@ -286,7 +286,7 @@ func runFailConvergesRunningSession(t *testrunner.Context) {
 }
 
 func runSessionRootFollowsDatabase(t *testrunner.Context) {
-	cfg := &config.Config{Storage: config.StorageConfig{DatabasePath: filepath.Join("data", "agentflow.db")}}
+	cfg := &config.Config{DataDir: "data"}
 	root := app.SessionRoot(cfg)
 	expected := filepath.Join("data", "sessions")
 	if root != expected {

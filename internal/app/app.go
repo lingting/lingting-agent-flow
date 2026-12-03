@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/logging"
 	"github.com/lingting/agentflow/internal/release"
+	"github.com/lingting/agentflow/internal/storage"
 )
 
 // BuildInfo 是通过构建变量注入的版本信息。
@@ -103,33 +105,116 @@ func (a *App) Logger() *logging.Logger {
 	return a.logger
 }
 
-// ValidateConfig 加载并校验配置文件，成功后按配置调整日志级别。
+// LoadConfig 从数据库配置表加载生效配置，并打开数据库返回存储入口。
 //
-// 失败时不打印错误，由命令层统一转换为退出码与用户可读信息。
-func (a *App) ValidateConfig(ctx context.Context, path string) (*config.Config, error) {
+// 顺序固定：解析数据目录 → 打开数据库（迁移随之执行）→ 读配置表 → 缺项用内置默认值补齐并
+// 落库 → 按构建类型补齐端口 → 应用日志级别。数据目录与数据库路径由参数决定，不来自配置表：
+// 配置表本身就在数据库里，无法再决定数据库位置。
+//
+// 调用方负责关闭返回的存储入口；失败时不返回任何资源，也不打印错误（错误由命令层统一输出）。
+func (a *App) LoadConfig(ctx context.Context, dataDir string) (*config.Config, storage.Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	resolved, err := config.DataDir(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := a.OpenStore(ctx, config.DatabasePath(resolved))
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := a.loadStoredConfig(ctx, store, resolved)
+	if err != nil {
+		return nil, nil, errors.Join(err, store.Close())
+	}
+	applied, err := a.applyConfig(ctx, cfg)
+	if err != nil {
+		return nil, nil, errors.Join(err, store.Close())
+	}
+	return applied, store, nil
+}
+
+// LoadServerConfig 读取配置表并返回生效配置，但不把存储入口交给调用方。
+//
+// 它用于"只需要知道配置值"的命令（例如取服务地址、计算后台日志路径）：内部临时打开数据库
+// 读出配置后立即关闭，服务端自己的生命周期仍由 internal/server 管理。
+func (a *App) LoadServerConfig(ctx context.Context, dataDir string) (*config.Config, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(path)
+	resolved, err := config.DataDir(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	store, err := a.OpenStore(ctx, config.DatabasePath(resolved))
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := a.loadStoredConfig(ctx, store, resolved)
+	if closeErr := store.Close(); closeErr != nil && err == nil {
+		err = fmt.Errorf("关闭数据库失败: %w", closeErr)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return a.applyConfig(ctx, cfg)
 }
 
-// ValidateServerConfig 加载并校验服务端配置，成功后按配置调整日志级别。
+// LoadStartupConfig 只解析启动定位参数并返回内置默认配置。
 //
-// 未指定配置文件且默认路径不存在时全部使用内置默认值，服务端因此可以在没有任何
-// 配置文件的情况下启动；显式指定的路径不存在时仍然报错，不会静默改用默认值。
-func (a *App) ValidateServerConfig(ctx context.Context, path string) (*config.Config, error) {
+// 服务端使用它作为启动装载：数据目录与数据库路径必须在打开数据库之前确定，而真实配置项存在
+// 数据库里。因此这里不打开数据库——迁移与配置表读取都在取得服务端进程锁之后进行，避免在
+// 没有锁的情况下让两个进程同时执行迁移。
+func (a *App) LoadStartupConfig(ctx context.Context, dataDir string) (*config.Config, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cfg, err := config.LoadOrDefault(path)
+	resolved, err := config.DataDir(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	return a.applyConfig(ctx, cfg)
+	cfg := config.Default(resolved)
+	if validateErr := cfg.Validate(); validateErr != nil {
+		return nil, validateErr
+	}
+	return cfg, nil
+}
+
+// loadStoredConfig 读取配置表并返回生效配置。
+//
+// 表为空时用内置默认值构造并落库：空库首次启动因此与原先的默认行为一致。配置内容损坏时
+// 返回错误，不静默退回默认值——否则用户会以为自己的配置生效了。
+func (a *App) loadStoredConfig(
+	ctx context.Context,
+	store storage.Store,
+	dataDir string,
+) (*config.Config, error) {
+	stored, err := store.GetAppConfig(ctx)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		cfg := config.Default(dataDir)
+		if validateErr := cfg.Validate(); validateErr != nil {
+			return nil, validateErr
+		}
+		encoded, encodeErr := config.Encode(cfg)
+		if encodeErr != nil {
+			return nil, encodeErr
+		}
+		if _, saveErr := store.SaveAppConfig(ctx, storage.AppConfig{Config: encoded}); saveErr != nil {
+			return nil, saveErr
+		}
+		a.logger.Slog().DebugContext(ctx, "已写入内置默认运行配置")
+		return cfg, nil
+	case err != nil:
+		return nil, err
+	}
+	cfg, err := config.Load(stored.Config, dataDir)
+	if err != nil {
+		return nil, err
+	}
+	a.logger.Slog().DebugContext(ctx, "已读取数据库运行配置", slog.String("updated_at", stored.UpdatedAt.String()))
+	return cfg, nil
 }
 
 // applyConfig 补齐与构建类型相关的默认值并调整日志级别。
@@ -144,8 +229,9 @@ func (a *App) applyConfig(ctx context.Context, cfg *config.Config) (*config.Conf
 	}
 	a.logger.Slog().DebugContext(
 		ctx,
-		"配置校验通过",
-		slog.String("path", cfg.SourcePath),
+		"配置已加载",
+		slog.String("data_dir", cfg.DataDir),
+		slog.String("database_path", cfg.Storage.DatabasePath),
 		slog.String("log_level", a.logger.Level()),
 	)
 	return cfg, nil

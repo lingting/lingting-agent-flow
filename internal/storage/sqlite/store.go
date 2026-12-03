@@ -15,7 +15,8 @@ type dbStore struct {
 	roleStore
 	executionHostStore
 	requirementStore
-	// projectStore 提供项目登记信息的读写；项目是任务必填的关联对象。
+	// configStore 提供内置运行配置的读写；配置只有一行，不参与业务实体事务。
+	configStore
 	// projectStore 提供项目登记信息的读写；项目是任务必填的关联对象。
 	projectStore
 	// projectExecutionStore 提供项目执行权、项目执行意图与项目任务集合的读写。
@@ -52,6 +53,8 @@ type txStore struct {
 	roleStore
 	executionHostStore
 	requirementStore
+	// configStore 提供内置运行配置的读写；配置只有一行，不参与业务实体事务。
+	configStore
 	// projectStore 提供项目登记信息的读写；项目是任务必填的关联对象。
 	projectStore
 	// projectExecutionStore 提供项目执行权、项目执行意图与项目任务集合的读写。
@@ -90,6 +93,7 @@ func newDBStore(db *sql.DB) *dbStore {
 		roleStore:               roleStore{q: pool},
 		executionHostStore:      executionHostStore{q: pool},
 		requirementStore:        requirementStore{q: pool},
+		configStore:             configStore{q: pool},
 		projectStore:            projectStore{q: pool},
 		projectExecutionStore:   projectExecutionStore{q: pool},
 		planningSessionStore:    planningSessionStore{q: pool},
@@ -119,6 +123,7 @@ func newTxStore(tx *sql.Tx) *txStore {
 		roleStore:               roleStore{q: tx},
 		executionHostStore:      executionHostStore{q: tx},
 		requirementStore:        requirementStore{q: tx},
+		configStore:             configStore{q: tx},
 		projectStore:            projectStore{q: tx},
 		projectExecutionStore:   projectExecutionStore{q: tx},
 		planningSessionStore:    planningSessionStore{q: tx},

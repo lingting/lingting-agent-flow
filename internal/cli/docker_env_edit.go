@@ -47,7 +47,7 @@ func newDockerEnvEditCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withEnvironmentService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentService,
 			) error {

@@ -56,7 +56,7 @@ func newDockerEnvListCommand(a *app.App) *cobra.Command {
 		Short: "列出远程环境定义与版本",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withEnvironmentQuery(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentQuery(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentQueryService,
 			) error {
@@ -113,7 +113,7 @@ func newDockerEnvShowCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			queryErr := withEnvironmentQuery(cmd.Context(), a, hostConfigPath(cmd), func(
+			queryErr := withEnvironmentQuery(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentQueryService,
 			) error {
@@ -131,7 +131,7 @@ func newDockerEnvShowCommand(a *app.App) *cobra.Command {
 			}
 			// Dockerfile 正文只存在于远程工作空间，必须经由远程会话读取；
 			// 它是有副作用的远程访问，因此不能复用只读查询入口。
-			return withEnvironmentService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentService,
 			) error {
@@ -175,7 +175,7 @@ func newDockerEnvHistoryCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withEnvironmentQuery(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentQuery(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentQueryService,
 			) error {
@@ -213,7 +213,7 @@ func newDockerEnvBuildCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withEnvironmentService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentService,
 			) error {
@@ -267,7 +267,7 @@ func newDockerEnvLogCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withEnvironmentService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentService,
 			) error {

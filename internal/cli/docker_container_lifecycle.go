@@ -34,7 +34,7 @@ func newContainerLifecycleCommand(a *app.App) *cobra.Command {
 						"成功清理必须由工作流引擎在业务操作完成后调用",
 				)
 			}
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -89,7 +89,7 @@ func newContainerRestartCommand(a *app.App) *cobra.Command {
 					previous,
 				)
 			}
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -139,7 +139,7 @@ func newContainerRestartCommand(a *app.App) *cobra.Command {
 func runContainerAction(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	containerID string,
 	flags credentialFlags,
 	run func(
@@ -147,7 +147,7 @@ func runContainerAction(
 		*app.ContainerService,
 	) (app.ContainerDetail, error),
 ) error {
-	return withContainerService(ctx, a, configPath, func(
+	return withContainerService(ctx, a, cmd, func(
 		ctx context.Context,
 		service *app.ContainerService,
 	) error {

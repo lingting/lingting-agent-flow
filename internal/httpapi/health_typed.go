@@ -73,8 +73,8 @@ func (h *SystemInfoHandler) Availability() apikit.Availability {
 
 // SettingsHandler 提供基础运行配置只读接口。
 //
-// 快照由服务启动阶段生成：配置已完成解析与命令行覆盖，监听地址是最终生效值。请求期间
-// 不重新读取配置文件，也不触发磁盘扫描、远程连接或配置重载。
+// 快照由服务启动阶段生成：配置已从数据库配置表读出并完成命令行覆盖，监听地址是最终生效值。
+// 请求期间不重新读取配置表，也不触发磁盘扫描、远程连接或配置重载；修改配置需要重启服务。
 type SettingsHandler struct {
 	// config 为空时该路径任何方法都先返回 503。
 	config *app.RuntimeConfig

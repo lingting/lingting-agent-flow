@@ -17,7 +17,6 @@ import (
 // 再启动 HTTP 服务，并按逆序完成优雅关闭。
 func newServerCommand(a *app.App) *cobra.Command {
 	var (
-		configPath   string
 		address      string
 		requireWebUI bool
 		background   bool
@@ -29,10 +28,10 @@ func newServerCommand(a *app.App) *cobra.Command {
 		Short: "启动 AgentFlow 服务（HTTP API、内嵌 Web 页面与后台服务）",
 		Long: "启动 AgentFlow 完整应用服务。同一个进程内依次初始化配置、数据库与后台服务，\n" +
 			"随后提供 /api 接口与内嵌的前端页面，默认只监听 " + defaultAddress + "。\n" +
-			"可用 --address 或配置文件的 server 段覆盖监听地址，用 server.shutdown_timeout_seconds\n" +
-			"设置优雅关闭超时。数据库初始化失败时服务不会启动。\n" +
-			"未指定 --config 且 " + config.DefaultPath + " 不存在时全部取值使用内置默认值：\n" +
-			"服务端因此可以在没有配置文件的情况下启动。\n" +
+			"可用 --address 或数据库配置表中的 server 段覆盖监听地址，用\n" +
+			"server.shutdown_timeout_seconds 设置优雅关闭超时。\n" +
+			"配置来自数据库配置表（app_config）：空库首次启动时写入内置默认值。\n" +
+			"数据库初始化失败时服务不会启动。\n" +
 			"使用 --async（-a）时改为启动独立的后台进程：本命令转发其输出直到健康检查通过后\n" +
 			"退出，服务继续在后台运行，输出追加写入 <database_path>" + server.BackgroundLogSuffix + "。\n" +
 			"同一份数据目录只允许一个服务端进程：它用 <database_path>.server.lock 取得独占文件锁，\n" +
@@ -40,22 +39,16 @@ func newServerCommand(a *app.App) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if background {
-				return runServerInBackground(cmd, a, configPath, address, requireWebUI)
+				return runServerInBackground(cmd, a, address, requireWebUI)
 			}
-			return runServer(cmd, a, configPath, address, requireWebUI)
+			return runServer(cmd, a, address, requireWebUI)
 		},
 	}
-	command.Flags().StringVar(
-		&configPath,
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"；该文件不存在时使用内置默认值）",
-	)
 	command.Flags().StringVar(
 		&address,
 		"address",
 		"",
-		"监听地址，覆盖配置文件的 server 段（例如 "+defaultAddress+"）",
+		"监听地址，覆盖数据库配置表的 server 段（例如 "+defaultAddress+"）",
 	)
 	command.Flags().BoolVar(
 		&requireWebUI,
@@ -77,11 +70,13 @@ func newServerCommand(a *app.App) *cobra.Command {
 //
 // 执行节点环境预检依赖 SSH 服务：这里在打开数据库后构造 SSH 服务并注入 Server，
 // 由 Server 统一把它接入后台校验服务，命令层不自行启动任何长期 goroutine。
-func runServer(cmd *cobra.Command, a *app.App, configPath, address string, requireWebUI bool) error {
+func runServer(cmd *cobra.Command, a *app.App, address string, requireWebUI bool) error {
 	ctx := cmd.Context()
 	instance, err := server.New(server.Options{
-		Address:   address,
-		OpenStore: a.OpenStore,
+		Address: address,
+		OpenStore: func(ctx context.Context, cfg *config.Config) (storage.Store, error) {
+			return a.OpenStore(ctx, cfg.Storage.DatabasePath)
+		},
 		SSHFactory: func(store storage.Store, cfg *config.Config) (*app.SSHService, error) {
 			return app.NewSSHService(store, a.Logger(), sshOptionsFrom(cfg))
 		},
@@ -321,7 +316,8 @@ func runServer(cmd *cobra.Command, a *app.App, configPath, address string, requi
 	if err != nil {
 		return err
 	}
+	// 启动装载只解析数据目录：真实配置项在取得进程锁、打开数据库之后从配置表读取。
 	return instance.Run(ctx, func(loadCtx context.Context) (*config.Config, error) {
-		return a.ValidateServerConfig(loadCtx, configPath)
+		return a.LoadStartupConfig(loadCtx, dataDir(cmd))
 	})
 }

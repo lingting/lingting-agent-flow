@@ -72,7 +72,7 @@ func newContainerCreateCommand(a *app.App) *cobra.Command {
 						"基础环境只作为语言环境的构建基础",
 				)
 			}
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -133,7 +133,7 @@ func newContainerListCommand(a *app.App) *cobra.Command {
 			"该命令只读取本机登记记录，不连接远程机器。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -199,7 +199,7 @@ func newContainerShowCommand(a *app.App) *cobra.Command {
 			"对已脱离管理的容器只做只读观测，不会恢复管理权。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -231,7 +231,7 @@ func newContainerLogsCommand(a *app.App) *cobra.Command {
 		Short: "查看容器日志",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -266,7 +266,7 @@ func newContainerExecCommand(a *app.App) *cobra.Command {
 			"容器内命令的退出码会透传到本命令的退出码。",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -305,7 +305,7 @@ func newContainerStartCommand(a *app.App) *cobra.Command {
 		Long:  "启动后核验 Docker 状态；已脱离管理的容器会被拒绝自动启动。",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runContainerAction(cmd.Context(), a, hostConfigPath(cmd), args[0], flags, func(
+			return runContainerAction(cmd.Context(), a, cmd, args[0], flags, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) (app.ContainerDetail, error) {
@@ -328,7 +328,7 @@ func newContainerStopCommand(a *app.App) *cobra.Command {
 		Short: "停止受管理的容器并保留现场",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runContainerAction(cmd.Context(), a, hostConfigPath(cmd), args[0], flags, func(
+			return runContainerAction(cmd.Context(), a, cmd, args[0], flags, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) (app.ContainerDetail, error) {
@@ -370,7 +370,7 @@ func newContainerDeleteCommand(a *app.App) *cobra.Command {
 					args[0],
 				)
 			}
-			return runContainerAction(cmd.Context(), a, hostConfigPath(cmd), args[0], flags, func(
+			return runContainerAction(cmd.Context(), a, cmd, args[0], flags, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) (app.ContainerDetail, error) {
@@ -409,7 +409,7 @@ func newContainerDetachCommand(a *app.App) *cobra.Command {
 					args[0],
 				)
 			}
-			return runContainerAction(cmd.Context(), a, hostConfigPath(cmd), args[0], flags, func(
+			return runContainerAction(cmd.Context(), a, cmd, args[0], flags, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) (app.ContainerDetail, error) {

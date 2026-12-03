@@ -33,7 +33,7 @@ func newCodeInitCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withDockerServices(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withDockerServices(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				services dockerServices,
 			) error {

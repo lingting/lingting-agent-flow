@@ -30,7 +30,7 @@ func newHostValidateCommand(a *app.App) *cobra.Command {
 			"密码与私钥口令只在内存中传递，可用 --password-stdin 或 --passphrase-stdin 读取。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			_, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (struct{}, error) {

@@ -431,9 +431,14 @@ func newTestServer(t *testrunner.Context, openStore server.StoreOpener) *server.
 }
 
 // newConfigLoader 构造只设置数据库路径的配置加载器。
+//
+// 数据目录取数据库文件所在目录：配置表在数据库内，打开数据库后仍按同一份数据目录读取配置。
 func newConfigLoader(databasePath string) server.ConfigLoader {
 	return func(context.Context) (*config.Config, error) {
-		return &config.Config{Storage: config.StorageConfig{DatabasePath: databasePath}}, nil
+		return &config.Config{
+			DataDir: filepath.Dir(databasePath),
+			Storage: config.StorageConfig{DatabasePath: databasePath},
+		}, nil
 	}
 }
 

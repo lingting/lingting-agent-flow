@@ -32,11 +32,6 @@ func newDockerCommand(a *app.App) *cobra.Command {
 	command.AddCommand(newDockerInitCommand(a))
 	command.AddCommand(newDockerEnvCommand(a))
 	command.AddCommand(newDockerContainerCommand(a))
-	command.PersistentFlags().String(
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"）",
-	)
 	return command
 }
 
@@ -52,7 +47,7 @@ func newDockerPreflightCommand(a *app.App) *cobra.Command {
 			"Socket 权限等系统配置。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withEnvironmentService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentService,
 			) error {
@@ -82,7 +77,7 @@ func newDockerInitCommand(a *app.App) *cobra.Command {
 			"预检未通过时不会创建任何目录，避免留下半成品配置。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withEnvironmentService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withEnvironmentService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.EnvironmentService,
 			) error {
@@ -135,14 +130,10 @@ func newDockerEnvCommand(a *app.App) *cobra.Command {
 func withEnvironmentQuery(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.EnvironmentQueryService) error,
 ) error {
-	cfg, err := a.ValidateConfig(ctx, configPath)
-	if err != nil {
-		return err
-	}
-	store, err := a.OpenStore(ctx, cfg)
+	_, store, err := a.LoadConfig(ctx, dataDir(cmd))
 	if err != nil {
 		return err
 	}
@@ -165,10 +156,10 @@ func withEnvironmentQuery(
 func withEnvironmentService(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.EnvironmentService) error,
 ) error {
-	return withDockerServices(ctx, a, configPath, func(ctx context.Context, services dockerServices) error {
+	return withDockerServices(ctx, a, cmd, func(ctx context.Context, services dockerServices) error {
 		return run(ctx, services.environments)
 	})
 }
@@ -177,10 +168,10 @@ func withEnvironmentService(
 func withContainerService(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.ContainerService) error,
 ) error {
-	return withDockerServices(ctx, a, configPath, func(ctx context.Context, services dockerServices) error {
+	return withDockerServices(ctx, a, cmd, func(ctx context.Context, services dockerServices) error {
 		return run(ctx, services.containers)
 	})
 }
@@ -189,10 +180,10 @@ func withContainerService(
 func withExecutionEnvironmentService(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.ExecutionEnvironmentService) error,
 ) error {
-	return withDockerServices(ctx, a, configPath, func(ctx context.Context, services dockerServices) error {
+	return withDockerServices(ctx, a, cmd, func(ctx context.Context, services dockerServices) error {
 		return run(ctx, services.execution)
 	})
 }
@@ -215,14 +206,10 @@ type dockerServices struct {
 func withDockerServices(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, services dockerServices) error,
 ) error {
-	cfg, err := a.ValidateConfig(ctx, configPath)
-	if err != nil {
-		return err
-	}
-	store, err := a.OpenStore(ctx, cfg)
+	cfg, store, err := a.LoadConfig(ctx, dataDir(cmd))
 	if err != nil {
 		return err
 	}

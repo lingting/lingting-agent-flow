@@ -68,8 +68,7 @@ func runDockerContainerHelp(t *testrunner.Context) {
 
 // 原 TestDockerEnvRequiresMachine 校验环境命令要求显式指定节点。
 func runDockerEnvRequiresMachine(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
-	code, _, stderr := run(t, "docker", "env", "list", "--config", configPath)
+	code, _, stderr := run(t, "docker", "env", "list")
 	if code == 0 {
 		t.Fatal("缺少 --machine 时应返回非零退出码")
 	}
@@ -80,11 +79,9 @@ func runDockerEnvRequiresMachine(t *testrunner.Context) {
 
 // 原 TestDockerEnvListWithoutVersions 校验无环境版本时的提示。
 func runDockerEnvListWithoutVersions(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
 	code, stdout, stderr := run(
 		t,
 		"docker", "env", "list",
-		"--config", configPath,
 		"--machine", "node-a",
 	)
 	if code == 0 {
@@ -97,11 +94,9 @@ func runDockerEnvListWithoutVersions(t *testrunner.Context) {
 
 // 原 TestDockerContainerDeleteRequiresConfirmation 校验删除需要显式确认。
 func runDockerContainerDeleteRequiresConfirmation(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
 	code, _, stderr := run(
 		t,
 		"docker", "container", "delete", "container-1",
-		"--config", configPath,
 	)
 	if code == 0 {
 		t.Fatal("缺少 --yes 时应返回非零退出码")
@@ -113,11 +108,9 @@ func runDockerContainerDeleteRequiresConfirmation(t *testrunner.Context) {
 
 // 原 TestDockerContainerDetachRequiresConfirmation 校验脱离管理需要显式确认。
 func runDockerContainerDetachRequiresConfirmation(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
 	code, _, stderr := run(
 		t,
 		"docker", "container", "detach", "container-1",
-		"--config", configPath,
 	)
 	if code == 0 {
 		t.Fatal("缺少 --yes 时应返回非零退出码")
@@ -129,11 +122,9 @@ func runDockerContainerDetachRequiresConfirmation(t *testrunner.Context) {
 
 // 原 TestDockerContainerLifecycleRejectsSuccess 校验不得把命令成功当作任务成功。
 func runDockerContainerLifecycleRejectsSuccess(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
 	code, _, stderr := run(
 		t,
 		"docker", "container", "lifecycle", "container-1",
-		"--config", configPath,
 		"--outcome", "succeeded",
 	)
 	if code == 0 {
@@ -146,11 +137,9 @@ func runDockerContainerLifecycleRejectsSuccess(t *testrunner.Context) {
 
 // 原 TestDockerContainerRestartRequiresDisposition 校验重新开始必须显式处置旧容器。
 func runDockerContainerRestartRequiresDisposition(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
 	code, _, stderr := run(
 		t,
 		"docker", "container", "restart",
-		"--config", configPath,
 		"--previous", "container-1",
 	)
 	if code == 0 {
@@ -163,11 +152,9 @@ func runDockerContainerRestartRequiresDisposition(t *testrunner.Context) {
 
 // 原 TestDockerContainerCreateRejectsBaseEnvironment 校验任务容器必须使用语言环境。
 func runDockerContainerCreateRejectsBaseEnvironment(t *testrunner.Context) {
-	configPath := workspaceConfig(t)
 	code, _, stderr := run(
 		t,
 		"docker", "container", "create",
-		"--config", configPath,
 		"--machine", "node-a",
 		"--type", "base",
 		"--name", "base",

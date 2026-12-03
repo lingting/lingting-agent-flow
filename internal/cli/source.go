@@ -51,7 +51,7 @@ func newSourceFetchCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {

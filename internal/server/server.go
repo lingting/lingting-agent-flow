@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -43,7 +44,9 @@ type StoreOpener func(ctx context.Context, cfg *config.Config) (storage.Store, e
 
 // Options 是构造统一服务实例的输入。
 type Options struct {
-	// Address 覆盖配置文件中的监听地址，为空时使用配置。
+	// Address 覆盖配置表中的监听地址，为空时使用配置表取值。
+	//
+	// 它只作用于本次运行，不写回配置表。
 	Address string
 	// OpenStore 打开数据库，必填。
 	OpenStore StoreOpener
@@ -306,7 +309,9 @@ type Server struct {
 	report     func(message string)
 	manager    *lifecycle.Manager
 
-	boundAddr       string
+	boundAddr string
+	// addressOverride 是命令行显式给出的监听地址，只作用于本次运行。
+	addressOverride string
 	cfg             *config.Config
 	store           storage.Store
 	web             *httpserver.Server
@@ -349,6 +354,7 @@ func New(options Options) (*Server, error) {
 	}
 	return &Server{
 		address:               options.Address,
+		addressOverride:       options.Address,
 		openStore:             options.OpenStore,
 		sshFactory:            options.SSHFactory,
 		stepExecutorFactory:   options.StepExecutorFactory,
@@ -470,6 +476,13 @@ func (s *Server) openDatabase(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("初始化数据库失败: %w", err)
 	}
+	// 配置表在数据库内：数据库打开后才能读取生效配置，因此这里用同一份存储读出配置并
+	// 替换 s.cfg。它只补齐缺项与校验，不改变数据目录与数据库路径（两者在打开数据库前已确定）。
+	stored, err := s.loadStoredConfig(ctx, store)
+	if err != nil {
+		return errors.Join(fmt.Errorf("读取运行配置失败: %w", err), store.Close())
+	}
+	s.cfg = stored
 	s.store = store
 	// 进程内协调器与构建互斥集合只有一份：所有可能推进任务的入口与所有可能构建同一
 	// 环境的服务都必须注入同一个实例，否则互斥会退化成各自为战。
@@ -480,7 +493,7 @@ func (s *Server) openDatabase(ctx context.Context) error {
 	if err := s.seedRoles(ctx, store); err != nil {
 		return err
 	}
-	root := app.SessionRoot(s.cfg)
+	root := config.SessionDir(s.cfg.DataDir)
 	if root == "" {
 		return fmt.Errorf("初始化 Session 目录失败: 无法从配置确定 Session 根目录")
 	}
@@ -701,6 +714,61 @@ func (s *Server) openDatabase(ctx context.Context) error {
 	}
 	s.logger.DebugContext(ctx, "数据库已就绪", slog.String("path", s.cfg.Storage.DatabasePath))
 	return nil
+}
+
+// loadStoredConfig 从数据库配置表读出生效配置。
+//
+// 表为空时用内置默认值构造并落库：空库首次启动因此与原先的默认行为一致。配置内容损坏时
+// 返回错误，不静默退回默认值——否则用户会以为自己的配置生效了。
+//
+// 命令行的显式覆盖（--address）不写进配置表：配置表只保存配置项本身，覆盖只作用于本次运行。
+func (s *Server) loadStoredConfig(ctx context.Context, store storage.Store) (*config.Config, error) {
+	stored, err := store.GetAppConfig(ctx)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		cfg := config.Default(s.cfg.DataDir)
+		if validateErr := cfg.Validate(); validateErr != nil {
+			return nil, validateErr
+		}
+		encoded, encodeErr := config.Encode(cfg)
+		if encodeErr != nil {
+			return nil, encodeErr
+		}
+		if _, saveErr := store.SaveAppConfig(ctx, storage.AppConfig{Config: encoded}); saveErr != nil {
+			return nil, saveErr
+		}
+		s.report("已在数据库中写入内置默认运行配置")
+		s.applyRuntimeOverrides(cfg)
+		return cfg, nil
+	case err != nil:
+		return nil, err
+	}
+	cfg, err := config.Load(stored.Config, s.cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	s.applyRuntimeOverrides(cfg)
+	return cfg, nil
+}
+
+// applyRuntimeOverrides 把命令行显式给出的启动参数叠加到配置上。
+//
+// 它只影响本次运行，不写回配置表：--address 表达"这一次监听哪里"，与配置项本身无关。
+func (s *Server) applyRuntimeOverrides(cfg *config.Config) {
+	if cfg == nil || s.addressOverride == "" {
+		return
+	}
+	host, port, err := net.SplitHostPort(s.addressOverride)
+	if err != nil {
+		// 地址解析失败由监听阶段如实报错，这里不覆盖配置值，避免把非法输入写进生效配置。
+		return
+	}
+	parsed, convErr := strconv.Atoi(port)
+	if convErr != nil {
+		return
+	}
+	cfg.Server.Host = host
+	cfg.Server.Port = parsed
 }
 
 // seedRoles 按固定角色标识补齐缺失的角色。
@@ -1051,7 +1119,7 @@ func (s *Server) containerObservation() (*app.ContainerService, error) {
 // 保持为空：规划能力整体不可用，既不伪造运行环境，也不影响原有任务执行路径。
 //
 // 本机 Session 根目录取自本次启动实际生效的配置（与 SessionService 使用同一来源），
-// 不从请求、默认值或重新读取的配置文件生成。
+// 不从请求、默认值或重新读取的配置表生成。
 func (s *Server) planningServices() error {
 	if s.store == nil {
 		return nil
@@ -1114,7 +1182,7 @@ func (s *Server) planningServices() error {
 		Containers:   s.containerService,
 		Runtime:      runtime,
 		Coordination: sessionCoordination,
-		SessionRoot:  app.SessionRoot(s.cfg),
+		SessionRoot:  config.SessionDir(s.cfg.DataDir),
 	})
 	if err != nil {
 		return fmt.Errorf("初始化规划 Agent 服务失败: %w", err)
@@ -1202,8 +1270,8 @@ func (s *Server) startHTTP(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("初始化概览汇总服务失败: %w", err)
 	}
-	// 基础运行配置快照只在启动阶段生成一次：它绑定已加载并完成 --address 覆盖的真实
-	// 配置，HTTP 请求期间不重新读取配置文件，也不重新计算 Session 目录。
+	// 基础运行配置快照只在启动阶段生成一次：它绑定已从配置表读出并完成 --address 覆盖的
+	// 真实配置，HTTP 请求期间不重新读取配置表，也不重新计算 Session 目录。
 	runtimeConfig := app.NewRuntimeConfig(s.cfg, s.address)
 	web, err := httpserver.New(httpserver.Options{
 		Address:           s.address,
@@ -1349,7 +1417,7 @@ func (s *Server) Addr() string {
 	return s.address
 }
 
-// resolveAddress 计算最终监听地址：命令行参数优先于配置文件。
+// resolveAddress 计算最终监听地址：命令行参数优先于配置表。
 func resolveAddress(cfg *config.Config, override string) string {
 	if override != "" {
 		return override

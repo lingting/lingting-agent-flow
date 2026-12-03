@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/lingting/agentflow/internal/storage"
 	"github.com/spf13/cobra"
@@ -27,11 +26,6 @@ func newTaskCommand(a *app.App) *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	command.PersistentFlags().String(
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"）",
-	)
 	command.AddCommand(newTaskCreateCommand(a))
 	command.AddCommand(newTaskStartCommand(a))
 	command.AddCommand(newTaskPlanCommand(a))
@@ -60,12 +54,12 @@ type taskServices struct {
 func withTaskServices(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	flags credentialFlags,
 	hostID string,
 	run func(ctx context.Context, services taskServices) error,
 ) error {
-	return withDockerServices(ctx, a, configPath, func(
+	return withDockerServices(ctx, a, cmd, func(
 		ctx context.Context,
 		services dockerServices,
 	) error {
@@ -157,7 +151,7 @@ func newTaskCreateCommand(a *app.App) *cobra.Command {
 			err = withTaskServices(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				flags,
 				hostID,
 				func(ctx context.Context, services taskServices) error {
@@ -301,10 +295,10 @@ func newTaskRunCommand(a *app.App) *cobra.Command {
 		Long: "向本地 API 发起 POST /api/v1/tasks/{taskID}/execute-workflow，由服务内的\n" +
 			"任务级工作流编排器按已持久化的计划顺序执行开发与验证步骤。\n" +
 			"该命令不生成计划、不自动重试、不自动删除容器；失败或阻塞时停止并保留现场。\n" +
-			"服务地址默认取配置文件的 server 段，可用 --address 覆盖。",
+			"服务地址默认取数据库配置表的 server 段，可用 --address 覆盖。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
+			cfg, err := a.LoadServerConfig(cmd.Context(), dataDir(cmd))
 			if err != nil {
 				return err
 			}
@@ -349,7 +343,7 @@ func newTaskRunCommand(a *app.App) *cobra.Command {
 			return waitErr
 		},
 	}
-	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用配置文件的 server 段")
+	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用数据库配置表的 server 段")
 	command.Flags().StringVar(&prompt, "prompt", "", "追加在每一步骤提示词之后的补充说明")
 	command.Flags().StringVar(&timeout, "timeout", "", "单个步骤开发阶段的超时时间，例如 30m")
 	command.Flags().StringVar(&verifyTimeout, "verify-timeout", "", "单个步骤验证阶段的超时时间，例如 10m")
@@ -382,10 +376,10 @@ func newTaskStartCommand(a *app.App) *cobra.Command {
 			"  4. 计划就绪后启动任务级工作流执行。\n" +
 			"任一阶段失败立即停止，不自动重试、不删除容器、不重放外部操作；\n" +
 			"工作区初始化结果无法确认时返回状态冲突，必须先核验容器内实际状态；\n" +
-			"失败与中断一律保留容器现场。服务地址默认取配置文件的 server 段。",
+			"失败与中断一律保留容器现场。服务地址默认取数据库配置表的 server 段。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
+			cfg, err := a.LoadServerConfig(cmd.Context(), dataDir(cmd))
 			if err != nil {
 				return err
 			}
@@ -435,7 +429,7 @@ func newTaskStartCommand(a *app.App) *cobra.Command {
 			return waitErr
 		},
 	}
-	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用配置文件的 server 段")
+	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用数据库配置表的 server 段")
 	command.Flags().StringVar(&prompt, "prompt", "", "追加在规划与每一步骤提示词之后的补充说明")
 	command.Flags().StringVar(&timeout, "timeout", "", "单个步骤开发阶段的超时时间，例如 30m")
 	command.Flags().StringVar(&verifyTimeout, "verify-timeout", "", "单个步骤验证阶段的超时时间，例如 10m")
@@ -461,10 +455,10 @@ func newTaskPlanCommand(a *app.App) *cobra.Command {
 		Long: "向本地 API 发起 POST /api/v1/tasks/{taskID}/plan，由服务内的任务级编排器\n" +
 			"调用 Planner 并把输出校验为结构化计划后一次写入数据库。\n" +
 			"该命令不创建容器、不自动重试、不覆盖已有计划；任务缺少受管理容器或已有计划时\n" +
-			"直接返回错误。服务地址默认取配置文件的 server 段，可用 --address 覆盖。",
+			"直接返回错误。服务地址默认取数据库配置表的 server 段，可用 --address 覆盖。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
+			cfg, err := a.LoadServerConfig(cmd.Context(), dataDir(cmd))
 			if err != nil {
 				return err
 			}
@@ -487,7 +481,7 @@ func newTaskPlanCommand(a *app.App) *cobra.Command {
 			return printPlanResult(a, plan)
 		},
 	}
-	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用配置文件的 server 段")
+	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用数据库配置表的 server 段")
 	command.Flags().StringVar(&prompt, "prompt", "", "追加在规划提示词之后的补充说明")
 	command.Flags().StringVar(&timeout, "timeout", "", "本次规划调用的超时时间，例如 10m")
 	return command
@@ -506,7 +500,7 @@ func newTaskGetCommand(a *app.App) *cobra.Command {
 			err := withTaskServices(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				credentialFlags{},
 				hostID,
 				func(ctx context.Context, services taskServices) error {
@@ -552,7 +546,7 @@ func newTaskListCommand(a *app.App) *cobra.Command {
 			err := withTaskServices(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				credentialFlags{},
 				"",
 				func(ctx context.Context, services taskServices) error {
@@ -586,7 +580,7 @@ func newTaskCancelCommand(a *app.App) *cobra.Command {
 			err := withTaskServices(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				credentialFlags{},
 				"",
 				func(ctx context.Context, services taskServices) error {
@@ -777,7 +771,7 @@ func newTaskReopenStepCommand(a *app.App) *cobra.Command {
 			"该命令不执行任何 Agent 调用，也不代表验证会通过。",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
+			cfg, err := a.LoadServerConfig(cmd.Context(), dataDir(cmd))
 			if err != nil {
 				return err
 			}
@@ -793,7 +787,7 @@ func newTaskReopenStepCommand(a *app.App) *cobra.Command {
 			return printOpenRepairCycle(a, result)
 		},
 	}
-	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用配置文件的 server 段")
+	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用数据库配置表的 server 段")
 	return command
 }
 
@@ -831,7 +825,7 @@ func newTaskResumeStatusCommand(a *app.App) *cobra.Command {
 			return withTaskServices(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				credentialFlags{},
 				hostID,
 				func(ctx context.Context, services taskServices) error {

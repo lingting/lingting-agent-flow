@@ -218,7 +218,7 @@ func assertServerUsesTestConfig(t *testrunner.Context, p *serverProcess, scene *
 
 // sameTestPath 忽略分隔符差异比较两个路径。
 //
-// 配置文件里的数据库路径统一使用 "/"，Windows 下与本机路径只差分隔符，这种差异不代表
+// 报告里的数据库路径统一使用 "/"，Windows 下与本机路径只差分隔符，这种差异不代表
 // 使用了不同的数据库。
 func sameTestPath(left, right string) bool {
 	return strings.EqualFold(

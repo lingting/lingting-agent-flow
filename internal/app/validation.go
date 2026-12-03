@@ -210,11 +210,7 @@ func ValidationOutputRoot(cfg *config.Config) string {
 	if cfg == nil {
 		return ""
 	}
-	database := strings.TrimSpace(cfg.Storage.DatabasePath)
-	if database == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(database), "validations")
+	return filepath.Join(cfg.DataDir, "validations")
 }
 
 // NewValidationService 构造确定性验证引擎。

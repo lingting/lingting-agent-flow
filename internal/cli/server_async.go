@@ -16,11 +16,11 @@ import (
 func runServerInBackground(
 	cmd *cobra.Command,
 	a *app.App,
-	configPath, address string,
+	address string,
 	requireWebUI bool,
 ) error {
 	ctx := cmd.Context()
-	cfg, err := a.ValidateServerConfig(ctx, configPath)
+	cfg, err := a.LoadServerConfig(ctx, dataDir(cmd))
 	if err != nil {
 		return err
 	}
@@ -32,7 +32,7 @@ func runServerInBackground(
 		Config:     cfg,
 		Address:    address,
 		Executable: executable,
-		Args:       serverArgs(configPath, address, requireWebUI),
+		Args:       serverArgs(dataDir(cmd), address, requireWebUI),
 		Stdout:     a.Stdout(),
 	})
 	if err != nil {
@@ -52,10 +52,10 @@ func runServerInBackground(
 //
 // 参数按当前命令的显式取值重建，而不是过滤原始命令行：这样后台进程不会重复携带
 // --async（否则会无限再生后台进程），也不会因为省略参数而回落到与本次不同的默认值。
-func serverArgs(configPath, address string, requireWebUI bool) []string {
+func serverArgs(dataDir, address string, requireWebUI bool) []string {
 	args := []string{"server"}
-	if configPath != "" {
-		args = append(args, "--config", configPath)
+	if dataDir != "" {
+		args = append(args, "--"+dataDirFlag, dataDir)
 	}
 	if address != "" {
 		args = append(args, "--address", address)

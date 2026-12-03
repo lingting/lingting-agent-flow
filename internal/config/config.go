@@ -1,10 +1,14 @@
-// Package config 定义 AgentFlow 的配置结构与校验规则。
+// Package config 定义 AgentFlow 的运行配置结构与校验规则。
 //
-// 本包只负责把 YAML 配置转换为结构化数据并校验其合法性，
-// 不涉及 Pi 安装检查、模型调用或权限实施。
+// 运行配置的唯一来源是数据库中的 app_config 表：本包只提供结构、内置默认值与校验，
+// 不读取任何配置文件。配置项集合以 JSON 形式保存在表内，因此新增配置项不需要迁移。
+//
+// 数据主目录与数据库路径不属于配置项：它们在打开数据库之前就必须确定，由命令行参数
+// （--data-dir）或环境变量（AGENTFLOW_HOME）决定，见 DataDir。
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -38,12 +42,8 @@ const (
 	DefaultHomeDirName = ".lingting/agentflow"
 	// DefaultDatabaseFileName 是数据主目录下的数据库文件名。
 	DefaultDatabaseFileName = "agentflow.db"
-	// DefaultWorktreeDirName 是数据主目录下的工作区目录名。
-	DefaultWorktreeDirName = "worktrees"
 	// DefaultMaxConcurrentTasks 是未配置并发上限时使用的并发数。
 	DefaultMaxConcurrentTasks = 3
-	// DefaultSourcePath 表示配置不是来自文件，而是内置默认值。
-	DefaultSourcePath = "（内置默认值）"
 )
 
 // ServerPortFor 返回给定构建类型下未配置监听端口时使用的默认端口。
@@ -54,11 +54,18 @@ func ServerPortFor(isRelease bool) int {
 	return DefaultServerPort
 }
 
-// HomeDir 返回数据主目录：数据库、工作区、Session 与后台日志都落在它下面。
+// DataDir 返回数据主目录：数据库、Session 与后台日志都落在它下面。
 //
-// AGENTFLOW_HOME 设置时优先使用它（测试环境据此替换默认位置），相对值按当前工作目录解析；
-// 未设置时使用 <用户主目录>/.lingting/agentflow。
-func HomeDir() (string, error) {
+// 优先级固定为：explicit（--data-dir）> AGENTFLOW_HOME > <用户主目录>/.lingting/agentflow。
+// 相对值按当前工作目录解析为绝对路径，使同一份数据目录不受启动目录影响。
+func DataDir(explicit string) (string, error) {
+	if value := strings.TrimSpace(explicit); value != "" {
+		absolute, err := filepath.Abs(value)
+		if err != nil {
+			return "", fmt.Errorf("config: 解析数据目录失败: %q: %w", value, err)
+		}
+		return absolute, nil
+	}
 	if value := strings.TrimSpace(os.Getenv(HomeEnv)); value != "" {
 		absolute, err := filepath.Abs(value)
 		if err != nil {
@@ -68,82 +75,189 @@ func HomeDir() (string, error) {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("config: 解析用户主目录失败（可用 %s 指定数据主目录）: %w", HomeEnv, err)
+		return "", fmt.Errorf("config: 解析用户主目录失败（可用 %s 指定数据目录）: %w", HomeEnv, err)
 	}
 	return filepath.Join(home, filepath.FromSlash(DefaultHomeDirName)), nil
 }
 
-// Default 返回内置默认配置，使程序可以在没有配置文件的情况下启动。
+// DatabasePath 返回数据主目录下的数据库文件路径。
 //
-// 只填无法为空的必需字段与数据路径，其余字段保持零值：监听地址、端口、优雅关闭超时与 SSH
-// 超时的零值都有各自的默认语义，不在这里重复展开，避免第二份默认值来源。
-func Default() (*Config, error) {
-	home, err := HomeDir()
-	if err != nil {
-		return nil, err
-	}
+// 数据库路径不是配置项：配置表本身存在于数据库内，无法再决定数据库位置。
+func DatabasePath(dataDir string) string {
+	return filepath.Join(dataDir, DefaultDatabaseFileName)
+}
+
+// SessionDir 返回数据主目录下的 Session 持久化根目录。
+//
+// Session 文件与数据库放在同一个数据目录下，避免散落在系统临时目录。
+func SessionDir(dataDir string) string {
+	return filepath.Join(dataDir, "sessions")
+}
+
+// Default 返回内置默认配置，使程序可以在空数据库上启动。
+//
+// 只填有内置默认值的字段，其余字段保持零值：监听端口、优雅关闭超时与 SSH 超时的零值都有
+// 各自的默认语义，不在这里重复展开，避免第二份默认值来源。
+func Default(dataDir string) *Config {
 	cfg := &Config{
-		SourcePath: DefaultSourcePath,
+		DataDir: dataDir,
 		App: AppConfig{
 			Name:     DefaultAppName,
 			LogLevel: logging.DefaultLevel,
 		},
 		Scheduler: SchedulerConfig{MaxConcurrentTasks: DefaultMaxConcurrentTasks},
 	}
-	cfg.applyDataDefaults(home)
+	cfg.Storage.DatabasePath = DatabasePath(dataDir)
+	return cfg
+}
+
+// document 是配置表的 JSON 结构，用指针区分「未配置」与「配置为零值」。
+//
+// 未配置的字段由内置默认值补齐；显式写出的零值仍然按零值校验（例如并发上限必须大于 0），
+// 不会被静默替换成默认值。
+type document struct {
+	App       *appDocument       `json:"app"`
+	Server    *serverDocument    `json:"server"`
+	Scheduler *schedulerDocument `json:"scheduler"`
+	SSH       *sshDocument       `json:"ssh"`
+}
+
+// appDocument 是配置表中 app 段的取值。
+type appDocument struct {
+	Name     *string `json:"name"`
+	LogLevel *string `json:"log_level"`
+}
+
+// serverDocument 是配置表中 server 段的取值。
+type serverDocument struct {
+	Host                   *string `json:"host"`
+	Port                   *int    `json:"port"`
+	ShutdownTimeoutSeconds *int    `json:"shutdown_timeout_seconds"`
+}
+
+// schedulerDocument 是配置表中 scheduler 段的取值。
+type schedulerDocument struct {
+	MaxConcurrentTasks *int `json:"max_concurrent_tasks"`
+	MaxRetriesPerStep  *int `json:"max_retries_per_step"`
+}
+
+// sshDocument 是配置表中 ssh 段的取值。
+type sshDocument struct {
+	KnownHostsPath        *string `json:"known_hosts_path"`
+	ConnectTimeoutSeconds *int    `json:"connect_timeout_seconds"`
+}
+
+// Load 从配置表的 JSON 原文构造生效配置。
+//
+// 数据目录与数据库路径由 dataDir 决定，与 JSON 内容无关；未出现的配置项使用内置默认值。
+// 不认识的配置项被忽略但不会丢弃——调用方不重写已有记录，因此未知字段原样保留在数据库中。
+func Load(raw []byte, dataDir string) (*Config, error) {
+	cfg := Default(dataDir)
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("config: 配置表内容为空")
+	}
+	var doc document
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("config: 解析配置表失败: %w", err)
+	}
+	doc.apply(cfg)
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.resolvePaths()
 	return cfg, nil
 }
 
-// applyDataDefaults 把未配置的数据路径补成数据主目录下的默认位置。
+// Encode 把配置编码为配置表的 JSON 原文。
 //
-// 与 server.host、server.port 一样，空值表示使用默认位置：配置文件不必重复写默认路径。
-func (c *Config) applyDataDefaults(home string) {
-	if strings.TrimSpace(c.Storage.DatabasePath) == "" {
-		c.Storage.DatabasePath = filepath.Join(home, DefaultDatabaseFileName)
+// 只编码写入配置表的字段：数据目录、数据库路径与运行时派生值不落库。
+func Encode(cfg *Config) ([]byte, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("config: 配置为空")
 	}
-	if strings.TrimSpace(c.Workspace.WorktreeRoot) == "" {
-		c.Workspace.WorktreeRoot = filepath.Join(home, DefaultWorktreeDirName)
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("config: 编码配置失败: %w", err)
+	}
+	return data, nil
+}
+
+// apply 把配置表中的取值覆盖到配置上，未出现的字段保持内置默认值。
+func (d document) apply(cfg *Config) {
+	if d.App != nil {
+		if d.App.Name != nil {
+			cfg.App.Name = *d.App.Name
+		}
+		if d.App.LogLevel != nil {
+			cfg.App.LogLevel = *d.App.LogLevel
+		}
+	}
+	if d.Server != nil {
+		if d.Server.Host != nil {
+			cfg.Server.Host = *d.Server.Host
+		}
+		if d.Server.Port != nil {
+			cfg.Server.Port = *d.Server.Port
+		}
+		if d.Server.ShutdownTimeoutSeconds != nil {
+			cfg.Server.ShutdownTimeoutSeconds = *d.Server.ShutdownTimeoutSeconds
+		}
+	}
+	if d.Scheduler != nil {
+		if d.Scheduler.MaxConcurrentTasks != nil {
+			cfg.Scheduler.MaxConcurrentTasks = *d.Scheduler.MaxConcurrentTasks
+		}
+		if d.Scheduler.MaxRetriesPerStep != nil {
+			cfg.Scheduler.MaxRetriesPerStep = *d.Scheduler.MaxRetriesPerStep
+		}
+	}
+	if d.SSH != nil {
+		if d.SSH.KnownHostsPath != nil {
+			cfg.SSH.KnownHostsPath = *d.SSH.KnownHostsPath
+		}
+		if d.SSH.ConnectTimeoutSeconds != nil {
+			cfg.SSH.ConnectTimeoutSeconds = *d.SSH.ConnectTimeoutSeconds
+		}
 	}
 }
 
 // resolvePaths 把配置中的相对路径按数据主目录解析为绝对路径。
 //
-// 相对路径不再按进程工作目录解析：这样无论从哪个目录启动服务，数据都落在同一个数据主目录下。
+// 相对路径不按进程工作目录解析：这样无论从哪个目录启动服务，数据都落在同一个数据主目录下。
 // 绝对路径保持原样，空值保持为空（各字段的零值语义由使用方决定）。
-func (c *Config) resolvePaths(home string) {
-	c.Storage.DatabasePath = resolvePath(home, c.Storage.DatabasePath)
-	c.Workspace.WorktreeRoot = resolvePath(home, c.Workspace.WorktreeRoot)
-	c.SSH.KnownHostsPath = resolvePath(home, c.SSH.KnownHostsPath)
+func (c *Config) resolvePaths() {
+	c.SSH.KnownHostsPath = resolvePath(c.DataDir, c.SSH.KnownHostsPath)
 }
 
 // resolvePath 按数据主目录解析单个配置路径。
-func resolvePath(home, value string) string {
+func resolvePath(dataDir, value string) string {
 	if strings.TrimSpace(value) == "" {
 		return ""
 	}
 	if filepath.IsAbs(value) {
 		return filepath.Clean(value)
 	}
-	return filepath.Join(home, value)
+	return filepath.Join(dataDir, value)
 }
 
-// Config 是 AgentFlow 的完整配置。
+// Config 是生效的运行配置。
 type Config struct {
-	// SourcePath 是本次加载使用的配置文件路径，由加载器写入，不参与 YAML 解析。
-	SourcePath string `yaml:"-"`
+	// DataDir 是数据主目录，由 --data-dir 或 AGENTFLOW_HOME 决定，不写入配置表。
+	DataDir string `json:"-"`
 
-	App       AppConfig       `yaml:"app"`
-	Server    ServerConfig    `yaml:"server"`
-	Storage   StorageConfig   `yaml:"storage"`
-	Workspace WorkspaceConfig `yaml:"workspace"`
-	Scheduler SchedulerConfig `yaml:"scheduler"`
-	SSH       SSHConfig       `yaml:"ssh"`
+	App       AppConfig       `json:"app"`
+	Server    ServerConfig    `json:"server"`
+	Scheduler SchedulerConfig `json:"scheduler"`
+	SSH       SSHConfig       `json:"ssh"`
+
+	// Storage 保存由数据目录派生的数据库路径，不写入配置表。
+	Storage StorageConfig `json:"-"`
 }
 
 // AppConfig 描述应用自身的标识与日志设置。
 type AppConfig struct {
-	Name     string `yaml:"name"`
-	LogLevel string `yaml:"log_level"`
+	Name     string `json:"name"`
+	LogLevel string `json:"log_level"`
 }
 
 // ServerConfig 描述本地 HTTP 服务的监听设置。
@@ -151,33 +265,25 @@ type AppConfig struct {
 // 默认只监听回环地址：Web 页面与 API 同源，未实现远程访问认证前不对外开放网卡。
 type ServerConfig struct {
 	// Host 是监听地址，为空时使用 DefaultServerHost。
-	Host string `yaml:"host"`
+	Host string `json:"host"`
 	// Port 是监听端口，必须大于 0；端口是否被占用由启动阶段判断。
-	Port int `yaml:"port"`
+	Port int `json:"port"`
 	// ShutdownTimeoutSeconds 是优雅关闭的最长等待秒数，零值使用默认值。
-	ShutdownTimeoutSeconds int `yaml:"shutdown_timeout_seconds"`
+	ShutdownTimeoutSeconds int `json:"shutdown_timeout_seconds"`
 }
 
 // StorageConfig 描述持久化位置。
+//
+// 它只保存由数据目录派生的数据库路径，不写入配置表，也不接受用户配置。
 type StorageConfig struct {
-	// DatabasePath 是数据库文件路径。
-	//
-	// 未配置时使用数据主目录下的 agentflow.db；相对路径按数据主目录解析。
-	DatabasePath string `yaml:"database_path"`
-}
-
-// WorkspaceConfig 描述任务工作区的存放位置。
-type WorkspaceConfig struct {
-	// WorktreeRoot 是任务工作区根目录。
-	//
-	// 未配置时使用数据主目录下的 worktrees；相对路径按数据主目录解析。
-	WorktreeRoot string `yaml:"worktree_root"`
+	// DatabasePath 是数据库文件路径，固定为 <数据主目录>/agentflow.db。
+	DatabasePath string
 }
 
 // SchedulerConfig 描述调度与重试上限。
 type SchedulerConfig struct {
-	MaxConcurrentTasks int `yaml:"max_concurrent_tasks"`
-	MaxRetriesPerStep  int `yaml:"max_retries_per_step"`
+	MaxConcurrentTasks int `json:"max_concurrent_tasks"`
+	MaxRetriesPerStep  int `json:"max_retries_per_step"`
 }
 
 // SSHConfig 描述 SSH 连接层的非机密配置。
@@ -188,15 +294,15 @@ type SSHConfig struct {
 	// KnownHostsPath 是只读 known_hosts 文件路径，相对路径按数据主目录解析。
 	//
 	// 为空时复用本机用户 OpenSSH 的 known_hosts；该文件只读取，不会被修改。
-	KnownHostsPath string `yaml:"known_hosts_path"`
+	KnownHostsPath string `json:"known_hosts_path"`
 	// ConnectTimeoutSeconds 是 TCP 连接与 SSH 认证的超时秒数，零值使用默认值。
-	ConnectTimeoutSeconds int `yaml:"connect_timeout_seconds"`
+	ConnectTimeoutSeconds int `json:"connect_timeout_seconds"`
 }
 
 // ValidationError 汇总一份配置中的全部校验问题。
 type ValidationError struct {
-	// Path 是配置来源文件路径。
-	Path string
+	// Source 是配置来源说明。
+	Source string
 	// Issues 是全部校验问题，每项以配置字段路径开头。
 	Issues []string
 }
@@ -205,7 +311,7 @@ type ValidationError struct {
 func (e *ValidationError) Error() string {
 	var builder strings.Builder
 	builder.WriteString("配置校验失败: ")
-	builder.WriteString(e.Path)
+	builder.WriteString(e.Source)
 	for _, issue := range e.Issues {
 		builder.WriteString("\n  - ")
 		builder.WriteString(issue)
@@ -234,13 +340,12 @@ func (c *Config) Validate() error {
 	c.App.validate(&problems)
 	c.Server.validate(&problems)
 	c.Storage.validate(&problems)
-	c.Workspace.validate(&problems)
 	c.Scheduler.validate(&problems)
 	c.SSH.validate(&problems)
 	if problems.empty() {
 		return nil
 	}
-	return &ValidationError{Path: c.SourcePath, Issues: problems.list}
+	return &ValidationError{Source: "app_config", Issues: problems.list}
 }
 
 // validate 校验应用基础配置。
@@ -257,7 +362,6 @@ func (a AppConfig) validate(problems *issues) {
 	}
 }
 
-// validate 校验 HTTP 服务监听设置。
 // validate 校验 HTTP 服务监听设置。
 //
 // 端口 0 表示使用默认端口，因此只在负值时报告问题；监听地址只在启动阶段解析。
@@ -298,13 +402,6 @@ func (s ServerConfig) ShutdownTimeout() time.Duration {
 func (s StorageConfig) validate(problems *issues) {
 	if strings.TrimSpace(s.DatabasePath) == "" {
 		problems.add("storage.database_path", "不能为空")
-	}
-}
-
-// validate 校验工作区路径。
-func (w WorkspaceConfig) validate(problems *issues) {
-	if strings.TrimSpace(w.WorktreeRoot) == "" {
-		problems.add("workspace.worktree_root", "不能为空")
 	}
 }
 

@@ -30,7 +30,7 @@ func newHostTestCommand(a *app.App) *cobra.Command {
 			"--passphrase-stdin 从标准输入读取；非交互环境不会挂起等待输入。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withSSHService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withSSHService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.SSHService,
 			) error {
@@ -85,7 +85,7 @@ func newHostTrustCommand(a *app.App) *cobra.Command {
 			"known_hosts 中被标记吊销（@revoked）的密钥仍然拒绝。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withSSHService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withSSHService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.SSHService,
 			) error {
@@ -191,7 +191,7 @@ func newHostWorkspaceCommand(a *app.App) *cobra.Command {
 			"创建只发生在解析出的工作空间路径内。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withSSHService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withSSHService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.SSHService,
 			) error {
@@ -239,7 +239,7 @@ func newHostUploadCommand(a *app.App) *cobra.Command {
 			"失败或中断时不会留下内容不完整的最终文件。",
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withSSHService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withSSHService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.SSHService,
 			) error {
@@ -274,7 +274,7 @@ func newHostDownloadCommand(a *app.App) *cobra.Command {
 			"默认不覆盖已存在的本机文件，下载文件默认权限为 0600。",
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withSSHService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withSSHService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.SSHService,
 			) error {
@@ -399,14 +399,10 @@ func workspaceLines(workspace sshclient.Workspace) []string {
 func withSSHService(
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.SSHService) error,
 ) error {
-	cfg, err := a.ValidateConfig(ctx, configPath)
-	if err != nil {
-		return err
-	}
-	store, err := a.OpenStore(ctx, cfg)
+	cfg, store, err := a.LoadConfig(ctx, dataDir(cmd))
 	if err != nil {
 		return err
 	}

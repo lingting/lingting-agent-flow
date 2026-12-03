@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lingting/agentflow/internal/app"
+	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/spf13/cobra"
 )
@@ -33,19 +34,13 @@ func newAgentRunCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg, cfgErr := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
-			if cfgErr != nil {
-				return cfgErr
-			}
 			sessionRoot := strings.TrimSpace(request.SessionRoot)
 			if sessionRoot == "" {
-				sessionRoot = app.SessionRoot(cfg)
-			}
-			if sessionRoot == "" {
-				return fmt.Errorf(
-					"容器内 Agent 调用失败: 无法确定本机 Session 根目录，" +
-						"请在配置中设置 storage.database_path 或显式传入 --session-root",
-				)
+				resolved, dirErr := config.DataDir(dataDir(cmd))
+				if dirErr != nil {
+					return dirErr
+				}
+				sessionRoot = config.SessionDir(resolved)
 			}
 			policy, policyErr := parseToolsPolicy(
 				strings.TrimSpace(request.RoleType),
@@ -59,7 +54,7 @@ func newAgentRunCommand(a *app.App) *cobra.Command {
 			request.ToolsPolicy = policy
 			request.SessionRoot = sessionRoot
 			request.Timeout = parsedTimeout
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {

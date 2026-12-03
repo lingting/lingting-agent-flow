@@ -24,11 +24,8 @@ var (
 //
 // 项目是任务的必填关联对象，因此"能否用 CLI 登记一个项目"直接决定 CLI 能否创建任务。
 func runProjectLifecycle(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := projectTestConfig(t, ws)
 
 	args := append(projectAddArgs("demo-service", "示例服务"),
-		"--config", configPath,
 		"--environment-version", "v0001",
 		"--cache", "go-mod",
 	)
@@ -42,7 +39,7 @@ func runProjectLifecycle(t *testrunner.Context) {
 		}
 	}
 
-	code, listOut, listErr := run(t, "project", "list", "--config", configPath)
+	code, listOut, listErr := run(t, "project", "list")
 	if code != 0 {
 		t.Fatalf("查询项目列表失败: %d %s", code, listErr)
 	}
@@ -50,7 +47,7 @@ func runProjectLifecycle(t *testrunner.Context) {
 		t.Fatalf("项目列表缺少记录: %s", listOut)
 	}
 
-	code, showOut, showErr := run(t, "project", "show", "demo-service", "--config", configPath)
+	code, showOut, showErr := run(t, "project", "show", "demo-service")
 	if code != 0 {
 		t.Fatalf("查询项目详情失败: %d %s", code, showErr)
 	}
@@ -61,7 +58,6 @@ func runProjectLifecycle(t *testrunner.Context) {
 	code, updateOut, updateErr := run(
 		t,
 		"project", "update",
-		"--config", configPath,
 		"--id", "demo-service",
 		"--name", "改名后的项目",
 		"--repo", "ssh://git.example.com/team/other",
@@ -77,7 +73,7 @@ func runProjectLifecycle(t *testrunner.Context) {
 		}
 	}
 
-	code, removeOut, removeErr := run(t, "project", "remove", "demo-service", "--config", configPath)
+	code, removeOut, removeErr := run(t, "project", "remove", "demo-service")
 	if code != 0 {
 		t.Fatalf("删除项目失败: %d %s", code, removeErr)
 	}
@@ -86,22 +82,20 @@ func runProjectLifecycle(t *testrunner.Context) {
 	}
 
 	// 删除后不再出现在列表里，也不能再被读取。
-	code, listAfter, _ := run(t, "project", "list", "--config", configPath)
+	code, listAfter, _ := run(t, "project", "list")
 	if code != 0 {
 		t.Fatal("删除后查询列表失败")
 	}
 	if strings.Contains(listAfter, "demo-service") {
 		t.Fatalf("已删除项目不应出现在列表中: %s", listAfter)
 	}
-	if code, _, _ := run(t, "project", "show", "demo-service", "--config", configPath); code == 0 {
+	if code, _, _ := run(t, "project", "show", "demo-service"); code == 0 {
 		t.Fatal("已删除项目不应可读取")
 	}
 }
 
 // 原 TestProjectAddRejectsInvalidInput 校验非法输入在写入前被拒绝。
 func runProjectAddRejectsInvalidInput(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := projectTestConfig(t, ws)
 	cases := map[string][]string{
 		"标识非法": {
 			"--id", "Demo Service",
@@ -127,7 +121,7 @@ func runProjectAddRejectsInvalidInput(t *testrunner.Context) {
 		},
 	}
 	for name, args := range cases {
-		code, _, stderr := run(t, append([]string{"project", "add", "--config", configPath}, args...)...)
+		code, _, stderr := run(t, append([]string{"project", "add", "--data-dir", dataDir(t)}, args...)...)
 		if code == 0 {
 			t.Fatalf("%s: 应当被拒绝", name)
 		}
@@ -139,9 +133,7 @@ func runProjectAddRejectsInvalidInput(t *testrunner.Context) {
 
 // 原 TestProjectAddRejectsDuplicateID 校验重复标识失败并给出可读原因。
 func runProjectAddRejectsDuplicateID(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := projectTestConfig(t, ws)
-	args := append(projectAddArgs("demo-service", "示例服务"), "--config", configPath)
+	args := projectAddArgs("demo-service", "示例服务")
 	if code, _, stderr := run(t, args...); code != 0 {
 		t.Fatalf("首次新增失败: %d %s", code, stderr)
 	}
@@ -156,14 +148,11 @@ func runProjectAddRejectsDuplicateID(t *testrunner.Context) {
 
 // 原 TestTaskCreateUsesProjectDefaults 校验建任务时未给出的执行配置从项目继承。
 func runTaskCreateUsesProjectDefaults(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := projectTestConfig(t, ws)
 	hostID := seedProjectPrerequisites(t)
 
 	code, _, stderr := run(
 		t,
 		"project", "add",
-		"--config", configPath,
 		"--id", "demo-service",
 		"--name", "示例服务",
 		"--repo", "ssh://git.example.com/team/project-repo",
@@ -178,7 +167,6 @@ func runTaskCreateUsesProjectDefaults(t *testrunner.Context) {
 	code, stdout, createErr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", hostID,
 		"--project", "demo-service",
@@ -195,14 +183,11 @@ func runTaskCreateUsesProjectDefaults(t *testrunner.Context) {
 
 // 原 TestTaskCreateRequiresProject 校验缺少项目标识时建任务失败。
 func runTaskCreateRequiresProject(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := projectTestConfig(t, ws)
 	hostID := seedProjectPrerequisites(t)
 
 	code, _, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", hostID,
 		"--repo", "ssh://git.example.com/team/repo",
@@ -221,14 +206,11 @@ func runTaskCreateRequiresProject(t *testrunner.Context) {
 
 // 原 TestTaskCreateRejectsUnknownProject 校验项目不存在时建任务失败。
 func runTaskCreateRejectsUnknownProject(t *testrunner.Context) {
-	ws := caseWorkspace(t)
-	configPath := projectTestConfig(t, ws)
 	hostID := seedProjectPrerequisites(t)
 
 	code, _, stderr := run(
 		t,
 		"task", "create",
-		"--config", configPath,
 		"--title", "实现功能",
 		"--host", hostID,
 		"--project", "missing-project",

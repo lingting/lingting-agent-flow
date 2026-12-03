@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/spf13/cobra"
 )
@@ -27,11 +26,6 @@ func newProjectCommand(a *app.App) *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	command.PersistentFlags().String(
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"）",
-	)
 	command.AddCommand(newProjectAddCommand(a))
 	command.AddCommand(newProjectListCommand(a))
 	command.AddCommand(newProjectShowCommand(a))
@@ -51,7 +45,7 @@ func newProjectAddCommand(a *app.App) *cobra.Command {
 			"未指定 --workdir 时使用 " + domain.DefaultContainerWorkDir + "。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			project, err := withProjectService(cmd.Context(), a, hostConfigPath(cmd), func(
+			project, err := withProjectService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ProjectService,
 			) (domain.Project, error) {
@@ -86,7 +80,7 @@ func newProjectListCommand(a *app.App) *cobra.Command {
 		Short: "列出未删除的项目",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			projects, err := withProjectService(cmd.Context(), a, hostConfigPath(cmd), func(
+			projects, err := withProjectService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ProjectService,
 			) ([]domain.Project, error) {
@@ -124,7 +118,7 @@ func newProjectShowCommand(a *app.App) *cobra.Command {
 		Short: "查看项目详情",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			project, err := withProjectService(cmd.Context(), a, hostConfigPath(cmd), func(
+			project, err := withProjectService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ProjectService,
 			) (domain.Project, error) {
@@ -153,7 +147,7 @@ func newProjectUpdateCommand(a *app.App) *cobra.Command {
 			"项目标识不可修改；已创建的任务保留创建时的配置快照，不受本次更新影响。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			project, err := withProjectService(cmd.Context(), a, hostConfigPath(cmd), func(
+			project, err := withProjectService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ProjectService,
 			) (domain.Project, error) {
@@ -190,7 +184,7 @@ func newProjectRemoveCommand(a *app.App) *cobra.Command {
 			"任务自身的配置快照也不会改变。删除后不能再创建关联该项目的任务。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := withProjectService(cmd.Context(), a, hostConfigPath(cmd), func(
+			_, err := withProjectService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ProjectService,
 			) (struct{}, error) {
@@ -209,15 +203,11 @@ func newProjectRemoveCommand(a *app.App) *cobra.Command {
 func withProjectService[T any](
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.ProjectService) (T, error),
 ) (T, error) {
 	var zero T
-	cfg, err := a.ValidateConfig(ctx, configPath)
-	if err != nil {
-		return zero, err
-	}
-	store, err := a.OpenStore(ctx, cfg)
+	_, store, err := a.LoadConfig(ctx, dataDir(cmd))
 	if err != nil {
 		return zero, err
 	}

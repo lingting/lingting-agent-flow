@@ -8,8 +8,23 @@ import (
 	"fmt"
 
 	"github.com/lingting/agentflow/internal/app"
+	"github.com/lingting/agentflow/internal/config"
 	"github.com/spf13/cobra"
 )
+
+// dataDirFlag 是根命令上的数据目录参数名。
+//
+// 所有命令都通过它定位数据库：命令组不再接受配置文件路径，配置只存在于数据库的配置表中。
+const dataDirFlag = "data-dir"
+
+// dataDir 读取根命令上的 --data-dir 取值，未设置时返回空（由 config.DataDir 决定默认值）。
+func dataDir(cmd *cobra.Command) string {
+	value, err := cmd.Flags().GetString(dataDirFlag)
+	if err != nil {
+		return ""
+	}
+	return value
+}
 
 // Execute 构建根命令并在 ctx 下执行，返回进程退出码。
 //
@@ -38,8 +53,14 @@ func NewRootCommand(a *app.App) *cobra.Command {
 		},
 	}
 	root.SetVersionTemplate(a.Build().String())
+	// 数据目录是所有命令共用的启动定位参数：数据库、Session 与后台日志都落在它下面。
+	// 它不是配置项——配置表本身就在数据库里，无法再决定数据库位置。
+	root.PersistentFlags().String(
+		dataDirFlag,
+		"",
+		"数据目录（默认 "+config.HomeEnv+" 或 "+config.DefaultHomeDirName+"）",
+	)
 	root.AddCommand(newVersionCommand(a))
-	root.AddCommand(newConfigCommand(a))
 	root.AddCommand(newAgentCommand(a))
 	root.AddCommand(newHostCommand(a))
 	root.AddCommand(newProjectCommand(a))

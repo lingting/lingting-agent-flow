@@ -25,7 +25,7 @@ func newCodeFetchVerifyCommand(a *app.App) *cobra.Command {
 			"其余情况保持 uncertain 并写回原因，等待人工判断。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withDockerServices(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withDockerServices(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				services dockerServices,
 			) error {

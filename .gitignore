@@ -24,8 +24,6 @@
 .agentflow/
 # 服务端进程锁：位于数据库文件旁边，只表达"本次运行独占这份数据目录"。
 *.server.lock
-# 本地配置（示例配置之外的配置文件不入库）
-/configs/agentflow.yaml
 
 # 测试配置：忽略 tests/config 下的真实配置文件，只提交 example.* 示例文件。
 #

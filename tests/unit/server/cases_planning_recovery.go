@@ -101,6 +101,7 @@ func startServerWithDatabase(
 	go func() {
 		done <- instance.Run(runCtx, func(context.Context) (*config.Config, error) {
 			return &config.Config{
+				DataDir: filepath.Dir(databasePath),
 				Storage: config.StorageConfig{DatabasePath: databasePath},
 			}, nil
 		})

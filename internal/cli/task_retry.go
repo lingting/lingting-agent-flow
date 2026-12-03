@@ -36,7 +36,7 @@ func newTaskRetryCommand(a *app.App) *cobra.Command {
 			"该命令不会自动重试：判定拒绝时如实返回原因，由用户处理现场后再次发起。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
+			cfg, err := a.LoadServerConfig(cmd.Context(), dataDir(cmd))
 			if err != nil {
 				return err
 			}
@@ -86,7 +86,7 @@ func newTaskRetryCommand(a *app.App) *cobra.Command {
 			return waitErr
 		},
 	}
-	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用配置文件的 server 段")
+	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用数据库配置表的 server 段")
 	command.Flags().StringVar(&prompt, "prompt", "", "追加在每一步骤提示词之后的补充说明")
 	command.Flags().StringVar(&timeout, "timeout", "", "单个步骤开发阶段的超时时间，例如 30m")
 	command.Flags().StringVar(&verifyTimeout, "verify-timeout", "", "单个步骤验证阶段的超时时间，例如 10m")
@@ -108,7 +108,7 @@ func newTaskRetryStatusCommand(a *app.App) *cobra.Command {
 			"该命令只读：不领取执行权、不修改任何状态，因此可以随时查询。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.ValidateConfig(cmd.Context(), hostConfigPath(cmd))
+			cfg, err := a.LoadServerConfig(cmd.Context(), dataDir(cmd))
 			if err != nil {
 				return err
 			}
@@ -124,6 +124,6 @@ func newTaskRetryStatusCommand(a *app.App) *cobra.Command {
 			return printRetryEligibility(a, result)
 		},
 	}
-	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用配置文件的 server 段")
+	command.Flags().StringVar(&address, "address", "", "服务地址，省略时使用数据库配置表的 server 段")
 	return command
 }

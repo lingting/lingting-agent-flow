@@ -58,6 +58,17 @@ type RoleSeed struct {
 	ToolsPolicy  domain.ToolsPolicy
 }
 
+// AppConfig 是数据库内唯一一行运行配置。
+//
+// Config 保存配置项的 JSON 原文：存储层不解析它，因此不认识的配置项、未知枚举取值与
+// 未来新增的配置项都能原样读回，不会被映射成默认值。CreatedAt / UpdatedAt 是写入时间，
+// 由存储层维护。
+type AppConfig struct {
+	Config    json.RawMessage
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 // RoleStore 保存运行时角色配置。
 type RoleStore interface {
 	CreateRole(ctx context.Context, role domain.Role) error
@@ -1182,11 +1193,24 @@ type TaskWorkspaceInitStore interface {
 	) ([]domain.TaskWorkspaceInitRecord, error)
 }
 
+// ConfigStore 保存内置到数据库的运行配置。
+//
+// 配置只有一行：配置项集合写在 JSON 内部，因此新增配置项不牵动 Schema。读取方必须保留
+// 未知字段原值，不得把不认识的配置项丢弃或映射为默认值——配置项的合法性由应用层的校验
+// 决定，存储层只负责原样读写。
+type ConfigStore interface {
+	// GetAppConfig 读取唯一一行配置；表中没有记录时返回 storage.ErrNotFound。
+	GetAppConfig(ctx context.Context) (*AppConfig, error)
+	// SaveAppConfig 写入或覆盖唯一一行配置，返回写入后的记录。
+	SaveAppConfig(ctx context.Context, config AppConfig) (*AppConfig, error)
+}
+
 type Tx interface {
 	RoleStore
 	ExecutionHostStore
 	RequirementStore
 	TaskStore
+	// ConfigStore 提供内置运行配置的读写；配置不参与业务实体事务，因此只出现在 Store 上。
 	// ProjectStore 提供项目登记信息的读写；项目是任务必填的关联对象。
 	ProjectStore
 	// ProjectExecutionStore 提供项目执行权、项目执行意图与项目任务集合的读写。
@@ -1225,6 +1249,8 @@ type Tx interface {
 type Store interface {
 	Tx
 	RoleSeeder
+	// ConfigStore 提供内置运行配置的读写；配置不参与业务实体事务，因此只出现在 Store 上。
+	ConfigStore
 	// WithTx 在单个事务内执行 fn，fn 返回错误或发生 panic 时回滚。
 	WithTx(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error
 	// Ping 检查存储是否可用，不读写任何业务数据。

@@ -39,7 +39,7 @@ const (
 type BackgroundOptions struct {
 	// Config 是已加载并校验的配置，必填：它决定监听地址与日志文件位置。
 	Config *config.Config
-	// Address 覆盖配置文件中的监听地址，为空时使用配置。
+	// Address 覆盖配置表中的监听地址，为空时使用配置表取值。
 	Address string
 	// Executable 是当前程序的可执行文件路径，必填。
 	Executable string

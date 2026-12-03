@@ -21,9 +21,12 @@ import (
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
+	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/docker"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/lingting/agentflow/internal/httpapi"
+	"github.com/lingting/agentflow/internal/storage"
+	"github.com/lingting/agentflow/internal/storage/sqlite"
 	"github.com/lingting/agentflow/internal/testrunner"
 	"github.com/lingting/agentflow/packages/sdk-go/apikit"
 	"github.com/lingting/agentflow/tests/testkit"
@@ -49,8 +52,6 @@ type serverProcess struct {
 	f *fixture
 	// binaryPath 是通过 `go build` 从 cmd/agentflow 构建的可执行文件。
 	binaryPath string
-	// configPath 是本次运行专属的配置文件，数据库与 Session 根目录都落在测试工作空间内。
-	configPath string
 	// address 是只监听回环地址的 127.0.0.1:<随机端口>。
 	address string
 	// databasePath 是本用例使用的文件型 SQLite 路径。
@@ -92,7 +93,6 @@ func newServerProcess(t *testrunner.Context, f *fixture) *serverProcess {
 	return &serverProcess{
 		f:            f,
 		binaryPath:   buildServerBinary(t, f.workspace.Root()),
-		configPath:   filepath.Join(f.workspace.Root(), "server-process.yaml"),
 		address:      freeLoopbackAddress(t),
 		databasePath: f.dbPath,
 		sessionRoot:  f.sessionRoot,
@@ -101,11 +101,12 @@ func newServerProcess(t *testrunner.Context, f *fixture) *serverProcess {
 
 // start 启动一个新的 Server 子进程并等待健康检查通过。
 //
-// 启动入口是正式命令 `agentflow server --config <测试配置>`：进程内不注入任何测试
-// 替身，因此这里验证的是产品自身的启动装配。
+// 启动入口是正式命令 `agentflow server --data-dir <数据目录>`：进程内不注入任何测试
+// 替身，因此这里验证的是产品自身的启动装配。配置项由被测程序在空库上写入内置默认值，
+// 测试只在启动前把需要的取值写入配置表。
 func (p *serverProcess) start(t *testrunner.Context) serverRun {
 	t.Helper()
-	p.writeConfig(t)
+	p.seedConfig(t)
 	p.logPath = filepath.Join(
 		p.f.workspace.Root(),
 		fmt.Sprintf("server-process-%d.log", len(p.runs)+1),
@@ -117,7 +118,7 @@ func (p *serverProcess) start(t *testrunner.Context) serverRun {
 	command := exec.Command(
 		p.binaryPath,
 		"server",
-		"--config", p.configPath,
+		"--data-dir", p.dataDir(),
 		// 本机可能没有前端构建产物：显式关闭该要求，只验收 API 与后台服务。
 		"--require-web-ui=false",
 	)
@@ -135,8 +136,8 @@ func (p *serverProcess) start(t *testrunner.Context) serverRun {
 	p.exited = exited
 	go func() { exited <- command.Wait() }()
 	run := serverRun{PID: command.Process.Pid, StartedAt: time.Now().UTC(), LogPath: p.logPath}
-	t.Logf("SERVER_PROCESS_STARTED pid=%d address=%s config=%s log=%s",
-		run.PID, p.address, p.configPath, p.logPath)
+	t.Logf("SERVER_PROCESS_STARTED pid=%d address=%s data_dir=%s log=%s",
+		run.PID, p.address, p.dataDir(), p.logPath)
 	// 用例中途失败时也必须回收子进程：否则它会继续独占数据库文件锁。
 	t.Cleanup(func() { p.killQuietly(t) })
 	p.waitHealthy(t)
@@ -248,34 +249,48 @@ func forcedTerminationMethod() string {
 	return "SIGKILL"
 }
 
-// writeConfig 写出本次子进程使用的正式配置文件。
-func (p *serverProcess) writeConfig(t *testrunner.Context) {
+// dataDir 返回本次子进程使用的数据主目录。
+//
+// 数据库文件由测试注入并位于用例工作空间内，因此数据目录取它的父目录：Session、验证输出
+// 与后台日志都落在同一个用例范围内，不会写进仓库。
+func (p *serverProcess) dataDir() string {
+	return filepath.Dir(p.databasePath)
+}
+
+// seedConfig 把本次子进程需要的配置写入数据库配置表。
+//
+// 配置只来自数据库：数据目录由 --data-dir 决定，监听地址由 --address 语义的 server 段
+// 决定，known_hosts 路径与超时同样落在表内。写入使用产品自身的配置结构，因此测试不会
+// 维护第二份配置格式。
+func (p *serverProcess) seedConfig(t *testrunner.Context) {
 	t.Helper()
-	content := strings.Join([]string{
-		"app:",
-		"  name: agentflow",
-		"  log_level: info",
-		"server:",
-		"  host: 127.0.0.1",
-		fmt.Sprintf("  port: %d", portOfAddress(t, p.address)),
-		"  shutdown_timeout_seconds: 30",
-		"storage:",
-		"  database_path: " + filepath.ToSlash(p.databasePath),
-		"workspace:",
-		"  worktree_root: " + filepath.ToSlash(filepath.Join(p.f.workspace.Root(), "worktrees")),
-		"scheduler:",
-		"  max_concurrent_tasks: 1",
-		"  max_retries_per_step: 0",
-		"ssh:",
-		"  known_hosts_path: " + filepath.ToSlash(p.knownHostsPath(t)),
-		"  connect_timeout_seconds: 30",
-		"",
-	}, "\n")
-	if err := os.WriteFile(p.configPath, []byte(content), 0o600); err != nil {
+	cfg := config.Default(p.dataDir())
+	cfg.App.Name = "agentflow"
+	cfg.App.LogLevel = "info"
+	cfg.Server.Host = "127.0.0.1"
+	cfg.Server.Port = portOfAddress(t, p.address)
+	cfg.Server.ShutdownTimeoutSeconds = 30
+	cfg.Scheduler.MaxConcurrentTasks = 1
+	cfg.Scheduler.MaxRetriesPerStep = 0
+	cfg.SSH.KnownHostsPath = filepath.ToSlash(p.knownHostsPath(t))
+	cfg.SSH.ConnectTimeoutSeconds = 30
+	encoded, err := config.Encode(cfg)
+	if err != nil {
+		t.Fatalf("编码 Server 子进程配置失败: %v", err)
+	}
+	db, err := sqlite.Open(p.f.ctx, sqlite.Options{Path: p.databasePath})
+	if err != nil {
+		t.Fatalf("打开数据库写入配置失败: %v", err)
+	}
+	if _, err = db.SaveAppConfig(p.f.ctx, storage.AppConfig{Config: encoded}); err != nil {
+		_ = db.Close()
 		t.Fatalf("写入 Server 子进程配置失败: %v", err)
 	}
-	t.Logf("SERVER_PROCESS_CONFIG path=%s database=%s session_root=%s",
-		p.configPath, p.databasePath, p.sessionRoot)
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatalf("关闭数据库失败: %v", closeErr)
+	}
+	t.Logf("SERVER_PROCESS_CONFIG data_dir=%s database=%s session_root=%s",
+		p.dataDir(), p.databasePath, p.sessionRoot)
 }
 
 // knownHostsPath 把测试侧 known_hosts 快照合并成一个子进程可读的文件。

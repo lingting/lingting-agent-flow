@@ -7,7 +7,6 @@ import (
 
 	"github.com/lingting/agentflow/internal/app"
 	"github.com/lingting/agentflow/internal/codesaver"
-	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/spf13/cobra"
 )
@@ -33,11 +32,6 @@ func newCodeCommand(a *app.App) *cobra.Command {
 	command.AddCommand(newCodeStatusCommand(a))
 	command.AddCommand(newCodeVerifyCommand(a))
 	command.AddCommand(newCodeFetchVerifyCommand(a))
-	command.PersistentFlags().String(
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"）",
-	)
 	return command
 }
 
@@ -195,7 +189,7 @@ func runCodeSaveCommand(
 	if err != nil {
 		return err
 	}
-	return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+	return withContainerService(cmd.Context(), a, cmd, func(
 		ctx context.Context,
 		service *app.ContainerService,
 	) error {
@@ -227,7 +221,7 @@ func newCodeStatusCommand(a *app.App) *cobra.Command {
 			"不会连接远程机器，也不会修改容器或仓库。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {
@@ -298,7 +292,7 @@ func newCodeVerifyCommand(a *app.App) *cobra.Command {
 			"记录仍是 pending 时，禁止仅凭记录重新执行有副作用的 Git 操作。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withContainerService(cmd.Context(), a, hostConfigPath(cmd), func(
+			return withContainerService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ContainerService,
 			) error {

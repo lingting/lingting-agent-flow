@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/spf13/cobra"
 )
@@ -38,11 +37,6 @@ func newHostCommand(a *app.App) *cobra.Command {
 	command.AddCommand(newHostWorkspaceCommand(a))
 	command.AddCommand(newHostTransferCommand(a))
 	command.AddCommand(newHostRemoveCommand(a))
-	command.PersistentFlags().String(
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"）",
-	)
 	return command
 }
 
@@ -63,7 +57,7 @@ func newHostAddCommand(a *app.App) *cobra.Command {
 			"新建节点的校验状态为 checking，由后台服务异步完成环境预检。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			host, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			host, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (domain.ExecutionHost, error) {
@@ -143,7 +137,7 @@ func newHostListCommand(a *app.App) *cobra.Command {
 		Short: "列出全部执行节点",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			hosts, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			hosts, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) ([]domain.ExecutionHost, error) {
@@ -190,7 +184,7 @@ func newHostShowCommand(a *app.App) *cobra.Command {
 		Short: "显示指定执行节点的详细配置",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			host, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			host, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (domain.ExecutionHost, error) {
@@ -267,7 +261,7 @@ func newHostUpdateCommand(a *app.App) *cobra.Command {
 			}); err != nil {
 				return err
 			}
-			host, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			host, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (domain.ExecutionHost, error) {
@@ -357,7 +351,7 @@ func newHostSetDefaultCommand(a *app.App) *cobra.Command {
 		Long:  "默认节点在单个事务内切换，数据库保证最多只有一个默认节点。",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			host, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			host, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (domain.ExecutionHost, error) {
@@ -382,7 +376,7 @@ func newHostProbeCommand(a *app.App) *cobra.Command {
 			"也不代表可以登录或远程执行命令。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			result, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			result, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (app.ExecutionHostProbeResult, error) {
@@ -412,15 +406,6 @@ func newHostProbeCommand(a *app.App) *cobra.Command {
 			return nil
 		},
 	}
-}
-
-// hostConfigPath 读取 host 命令组上的 --config 参数。
-func hostConfigPath(cmd *cobra.Command) string {
-	path, err := cmd.Flags().GetString("config")
-	if err != nil {
-		return ""
-	}
-	return path
 }
 
 // flagMark 把布尔标记转换为可读文本，用于默认节点、启用状态与探测结果。
@@ -458,7 +443,7 @@ func newHostRemoveCommand(a *app.App) *cobra.Command {
 		Long:  "只删除本机数据库中的节点配置，不会删除远程工作空间或远程 Docker 资源。",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			host, err := withHostService(cmd.Context(), a, hostConfigPath(cmd), func(
+			host, err := withHostService(cmd.Context(), a, cmd, func(
 				ctx context.Context,
 				service *app.ExecutionHostService,
 			) (domain.ExecutionHost, error) {
@@ -479,15 +464,11 @@ func newHostRemoveCommand(a *app.App) *cobra.Command {
 func withHostService[T any](
 	ctx context.Context,
 	a *app.App,
-	configPath string,
+	cmd *cobra.Command,
 	run func(ctx context.Context, service *app.ExecutionHostService) (T, error),
 ) (T, error) {
 	var zero T
-	cfg, err := a.ValidateConfig(ctx, configPath)
-	if err != nil {
-		return zero, err
-	}
-	store, err := a.OpenStore(ctx, cfg)
+	cfg, store, err := a.LoadConfig(ctx, dataDir(cmd))
 	if err != nil {
 		return zero, err
 	}

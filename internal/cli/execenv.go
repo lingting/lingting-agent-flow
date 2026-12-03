@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/lingting/agentflow/internal/app"
-	"github.com/lingting/agentflow/internal/config"
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/lingting/agentflow/internal/execenv"
 	"github.com/spf13/cobra"
@@ -107,11 +106,6 @@ func newExecEnvCommand(a *app.App) *cobra.Command {
 	command.AddCommand(newExecEnvPrepareTaskCommand(a))
 	command.AddCommand(newExecEnvExecCommand(a))
 	command.AddCommand(newExecEnvReleaseCommand(a))
-	command.PersistentFlags().String(
-		"config",
-		"",
-		"配置文件路径（默认 "+config.DefaultPath+"）",
-	)
 	return command
 }
 
@@ -134,7 +128,7 @@ func newExecEnvPrepareCommand(a *app.App) *cobra.Command {
 			return withExecutionEnvironmentService(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				func(ctx context.Context, service *app.ExecutionEnvironmentService) error {
 					prepared, prepareErr := service.Prepare(ctx, spec)
 					if printErr := printPreparedResult(a, prepared); printErr != nil {
@@ -172,7 +166,7 @@ func newExecEnvExecCommand(a *app.App) *cobra.Command {
 			return withExecutionEnvironmentService(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				func(ctx context.Context, service *app.ExecutionEnvironmentService) error {
 					environment, err := service.EnvironmentFor(ctx, containerID, spec)
 					if err != nil {
@@ -247,7 +241,7 @@ func newExecEnvReleaseCommand(a *app.App) *cobra.Command {
 			return withExecutionEnvironmentService(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				func(ctx context.Context, service *app.ExecutionEnvironmentService) error {
 					environment, err := service.EnvironmentFor(ctx, containerID, spec)
 					if err != nil {
@@ -364,7 +358,7 @@ func newExecEnvPrepareTaskCommand(a *app.App) *cobra.Command {
 			return withExecutionEnvironmentService(
 				cmd.Context(),
 				a,
-				hostConfigPath(cmd),
+				cmd,
 				func(ctx context.Context, service *app.ExecutionEnvironmentService) error {
 					prepared, prepareErr := service.PrepareForTask(ctx, app.TaskEnvironmentRequest{
 						TaskID:               args[0],

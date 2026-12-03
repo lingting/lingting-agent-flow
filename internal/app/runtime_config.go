@@ -8,9 +8,9 @@ import (
 
 // RuntimeConfig 是服务启动时实际生效的基础运行配置只读快照。
 //
-// 快照由启动阶段已加载并完成命令行覆盖的 config.Config 生成，HTTP 层只做协议转换：
-// 读取快照不会重新读取 YAML、环境变量或本机文件，也不触发磁盘扫描、远程连接、
-// Docker 操作或配置重载。
+// 快照由启动阶段从数据库配置表读出并完成命令行覆盖的 config.Config 生成，HTTP 层只做协议
+// 转换：读取快照不会重新读取数据库配置表、环境变量或本机文件，也不触发磁盘扫描、远程连接、
+// Docker 操作或配置重载。配置项修改后需要重启服务才能反映到这里。
 //
 // 只包含四项非机密运行参数：SSH known_hosts 路径、凭据、私钥路径、模型凭据与仓库
 // 凭据一律不对外暴露，也不返回完整配置对象。
@@ -27,9 +27,9 @@ type RuntimeConfig struct {
 
 // NewRuntimeConfig 由启动阶段生效的配置与最终监听地址生成只读快照。
 //
-// listenAddress 必须是解析后的最终地址（命令行覆盖优先于配置文件），不能传入原始
-// 配置值。Session 根目录取自 SessionService 实际使用的 app.SessionRoot：它由数据库
-// 路径派生，与 workspace.worktree_root 无关；取值与 SessionService 实际写入的目录一致。
+// listenAddress 必须是解析后的最终地址（命令行覆盖优先于配置表），不能传入原始配置值。
+// Session 根目录取自 SessionService 实际使用的 app.SessionRoot：它由数据主目录派生，
+// 取值与 SessionService 实际写入的目录一致。
 //
 // 配置为空时返回 nil，表示本次运行没有可用快照；调用方必须把它当作"服务不可用"
 // 处理，不得用默认值补造一份配置。

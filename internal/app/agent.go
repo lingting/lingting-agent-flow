@@ -1,9 +1,6 @@
 package app
 
 import (
-	"path/filepath"
-	"strings"
-
 	"github.com/lingting/agentflow/internal/config"
 )
 
@@ -15,9 +12,5 @@ func SessionRoot(cfg *config.Config) string {
 	if cfg == nil {
 		return ""
 	}
-	database := strings.TrimSpace(cfg.Storage.DatabasePath)
-	if database == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(database), "sessions")
+	return config.SessionDir(cfg.DataDir)
 }
