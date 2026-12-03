@@ -10,6 +10,7 @@ import (
 
 	"github.com/lingting/agentflow/internal/domain"
 	"github.com/lingting/agentflow/internal/logging"
+	"github.com/lingting/agentflow/internal/sshclient"
 	"github.com/lingting/agentflow/internal/sshprobe"
 	"github.com/lingting/agentflow/internal/storage"
 )
@@ -26,6 +27,8 @@ type ExecutionHostService struct {
 	validator HostValidationSubmitter
 	// hostValidator 是同步校验执行器，供 CLI 使用一次性凭据时调用。
 	hostValidator *HostValidator
+	// ssh 用于新增节点时确认主机密钥，为空时勾选信任会明确失败。
+	ssh *SSHService
 }
 
 // NewExecutionHostService 构造执行节点服务。
@@ -80,6 +83,11 @@ type CreateExecutionHostRequest struct {
 	PrivateKeyPath string
 	// Default 表示是否同时设为默认节点。
 	Default bool
+	// TrustHostKey 表示新增时显式信任该机器的主机密钥。
+	//
+	// 为 true 时创建阶段会做一次不认证的 SSH 握手，把服务端主机密钥写入节点的信任
+	// 记录；握手失败或 known_hosts 判定为吊销时创建失败，不会留下半个节点。
+	TrustHostKey bool
 }
 
 // Create 新增执行节点。
@@ -111,6 +119,11 @@ func (s *ExecutionHostService) Create(
 	)
 	if err != nil {
 		return domain.ExecutionHost{}, fmt.Errorf("新增执行节点失败: %w", err)
+	}
+	if request.TrustHostKey {
+		if err := s.trustHostKeyOnCreate(ctx, &host); err != nil {
+			return domain.ExecutionHost{}, err
+		}
 	}
 	if err := s.store.WithTx(ctx, func(ctx context.Context, tx storage.Tx) error {
 		if err := tx.CreateExecutionHost(ctx, host); err != nil {
@@ -377,10 +390,79 @@ func (s *ExecutionHostService) Probe(
 	return ExecutionHostProbeResult{Host: host, Probe: result}, nil
 }
 
+// trustHostKeyOnCreate 在写库前为新建节点记录已信任的主机密钥。
+//
+// 探测与判定都由 SSH 服务完成：它做一次不认证的握手，并按 known_hosts 校验服务端密钥。
+// 只有判定为可信或未知（即已知不存在冲突）时才写入信任记录；判定为不一致或吊销时
+// 创建直接失败，避免用户勾选信任后反而绕过一次已存在的冲突。
+func (s *ExecutionHostService) trustHostKeyOnCreate(
+	ctx context.Context,
+	host *domain.ExecutionHost,
+) error {
+	if s.ssh == nil {
+		return fmt.Errorf(
+			"新增执行节点失败: %w: 未配置 SSH 能力，无法确认主机密钥",
+			ErrHostKeyUntrusted,
+		)
+	}
+	info, verdict, err := s.ssh.ProbeHostKeyFor(ctx, *host)
+	if err != nil {
+		return fmt.Errorf("新增执行节点失败: %w: %w", ErrHostKeyUntrusted, err)
+	}
+	switch verdict {
+	case sshclient.VerdictTrusted, sshclient.VerdictUnknown:
+	case sshclient.VerdictMismatch:
+		return fmt.Errorf(
+			"新增执行节点失败: %w: 主机 %s 的主机密钥与 known_hosts 记录不一致"+
+				"（服务端 %s %s），请先核验并更新 known_hosts 后重试",
+			ErrHostKeyUntrusted,
+			host.Address(),
+			info.Algorithm,
+			info.Fingerprint,
+		)
+	case sshclient.VerdictRevoked:
+		return fmt.Errorf(
+			"新增执行节点失败: %w: 主机 %s 的主机密钥已被 known_hosts 标记为吊销: %s",
+			ErrHostKeyUntrusted,
+			host.Address(),
+			info.Fingerprint,
+		)
+	default:
+		return fmt.Errorf(
+			"新增执行节点失败: %w: 无法确认主机 %s 的主机密钥",
+			ErrHostKeyUntrusted,
+			host.Address(),
+		)
+	}
+	if err := host.TrustHostKey(info.Algorithm, info.Fingerprint, time.Now()); err != nil {
+		return fmt.Errorf("新增执行节点失败: %w", err)
+	}
+	s.debug(
+		ctx,
+		"新增节点已信任主机密钥",
+		slog.String("host", host.Address()),
+		slog.String("algorithm", info.Algorithm),
+		slog.String("fingerprint", info.Fingerprint),
+	)
+	return nil
+}
+
 // debug 输出调试日志；未配置日志器时忽略。
 func (s *ExecutionHostService) debug(ctx context.Context, message string, attrs ...slog.Attr) {
 	if s.logger == nil {
 		return
 	}
 	s.logger.Slog().LogAttrs(ctx, slog.LevelDebug, message, attrs...)
+}
+
+// WithSSH 接入 SSH 服务。
+//
+// 新增节点时勾选「信任该机器」需要一次不认证的握手来取得服务端主机密钥，因此创建
+// 路径依赖该服务；未接入时勾选信任会明确失败，而不是静默跳过信任。
+func (s *ExecutionHostService) WithSSH(ssh *SSHService) *ExecutionHostService {
+	if s == nil {
+		return s
+	}
+	s.ssh = ssh
+	return s
 }

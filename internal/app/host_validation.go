@@ -21,6 +21,11 @@ var (
 	ErrHostValidationUnavailable = errors.New("app: 执行节点未通过环境预检")
 	// ErrHostInvalidInput 表示执行节点的请求参数不合法。
 	ErrHostInvalidInput = errors.New("app: 执行节点参数不合法")
+	// ErrHostKeyUntrusted 表示勾选信任时无法确认目标机器的主机密钥。
+	//
+	// 它覆盖握手失败与 known_hosts 判定为不一致或吊销三种情况：错误文本里给出可核验的
+	// 指纹与原因，调用方据此按 412 返回，而不是把它当作参数错误。
+	ErrHostKeyUntrusted = errors.New("app: 执行节点主机密钥未确认信任")
 )
 
 // HostValidationOptions 是构造执行节点校验器的参数。
@@ -399,7 +404,7 @@ func (v *HostValidator) checkSSH(
 		check.ErrorCode = sshclient.CodeInvalidConfig.String()
 		return check, nil
 	}
-	dialResult, dialErr := v.ssh.dialer.Dial(sshCtx, endpoint, authConfig)
+	dialResult, dialErr := v.ssh.dialer.Dial(sshCtx, endpoint, authConfig, trustedHostKeyOption(host))
 	if dialErr != nil {
 		check.Message = sshFailureMessage(dialErr)
 		check.ErrorCode = sshclient.ErrorCodeOf(dialErr).String()

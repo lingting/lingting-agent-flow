@@ -37,6 +37,8 @@ type HostResponse struct {
 	HostKeyAlgorithm string `json:"host_key_algorithm,omitempty"`
 	// HostKeyFingerprint 是已确认信任的主机密钥指纹。
 	HostKeyFingerprint string `json:"host_key_fingerprint,omitempty"`
+	// HostKeyTrustedAt 是该主机密钥被确认信任的时间，未信任时为空。
+	HostKeyTrustedAt *time.Time `json:"host_key_trusted_at,omitempty"`
 	// LastConnectStatus 是最近一次连接测试的结果类别。
 	LastConnectStatus string `json:"last_connect_status"`
 	// ValidationStatus 是环境预检总体状态：checking、normal 或 abnormal。
@@ -82,6 +84,11 @@ type CreateHostRequest struct {
 	AuthMethod     string `json:"auth_method"`
 	PrivateKeyPath string `json:"private_key_path"`
 	Default        bool   `json:"default"`
+	// TrustHostKey 表示新增时显式信任该机器的主机密钥。
+	//
+	// 为 true 时服务端在写库前做一次不认证的 SSH 握手，把服务端主机密钥写入节点的
+	// 信任记录；握手失败或 known_hosts 判定为吊销时创建失败。
+	TrustHostKey bool `json:"trust_host_key"`
 }
 
 // UpdateHostRequest 是修改执行节点的请求体。
@@ -115,6 +122,7 @@ func hostResponse(host domain.ExecutionHost) HostResponse {
 		PrivateKeyPath:        host.PrivateKeyPath,
 		HostKeyAlgorithm:      host.HostKeyAlgorithm,
 		HostKeyFingerprint:    host.HostKeyFingerprint,
+		HostKeyTrustedAt:      host.HostKeyTrustedAt,
 		LastConnectStatus:     host.LastConnectStatus.String(),
 		ValidationStatus:      host.ValidationStatus.String(),
 		ValidationMessage:     host.ValidationMessage,
@@ -149,6 +157,7 @@ func (b CreateHostRequest) toAppRequest() (app.CreateExecutionHostRequest, error
 		AuthMethod:     parsed,
 		PrivateKeyPath: b.PrivateKeyPath,
 		Default:        b.Default,
+		TrustHostKey:   b.TrustHostKey,
 	}, nil
 }
 

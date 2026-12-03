@@ -42,7 +42,9 @@ type SSHOptions struct {
 // SSHService 提供已认证的 SSH 连接、远程命令执行与文件传输能力。
 //
 // 认证只使用节点配置中的无口令私钥：本服务不接收、不保存、不记录任何凭据内容，
-// 私钥文件只被读取。主机密钥校验只读取 known_hosts，本服务不会创建或修改它。
+// 私钥文件只被读取。主机密钥校验的来源有两种：执行节点记录中已确认信任的指纹
+// （勾选「信任该机器」或 host trust 写入）与只读 known_hosts；前者存在时它是该节点的
+// 唯一判定依据。本服务不会创建或修改 known_hosts。
 type SSHService struct {
 	store     storage.Store
 	dialer    *sshclient.Dialer
@@ -84,7 +86,8 @@ func NewSSHService(
 
 // KnownHostsPaths 返回参与主机密钥校验的只读 known_hosts 文件路径。
 //
-// 这些文件只读：需要信任新主机时，由用户用 OpenSSH 把已核验的密钥追加进去。
+// 这些文件只读，本服务从不写入。没有节点信任记录的节点依赖它判定主机密钥；已显式信任
+// 的节点以节点记录为准，不需要用户再维护 known_hosts。
 func (s *SSHService) KnownHostsPaths() []string {
 	if s == nil || s.hostKeys == nil {
 		return nil
@@ -109,6 +112,21 @@ func knownHostsSources(configured string) []string {
 		filepath.Join(home, ".ssh", "known_hosts"),
 		filepath.Join(home, ".ssh", "known_hosts2"),
 	}
+}
+
+// trustedHostKey 返回执行节点记录中已信任的主机密钥。
+//
+// 记录为空表示该节点没有显式信任记录，此时连接退回 known_hosts 判定。
+func trustedHostKey(host domain.ExecutionHost) sshclient.TrustedHostKey {
+	return sshclient.TrustedHostKey{
+		Algorithm:   host.HostKeyAlgorithm,
+		Fingerprint: host.HostKeyFingerprint,
+	}
+}
+
+// trustedHostKeyOption 把节点信任记录转换为一次连接的主机密钥信任来源。
+func trustedHostKeyOption(host domain.ExecutionHost) sshclient.DialOption {
+	return sshclient.WithTrustedHostKey(host.HostKeyAlgorithm, host.HostKeyFingerprint)
 }
 
 // TestConnectionOptions 约束一次连接测试。
@@ -174,7 +192,7 @@ func (s *SSHService) TestConnection(
 		result.Detail = err.Error()
 		return result, fmt.Errorf("测试 SSH 连接失败: %w", err)
 	}
-	dialResult, dialErr := s.dialer.Dial(ctx, endpoint, authConfig)
+	dialResult, dialErr := s.dialer.Dial(ctx, endpoint, authConfig, trustedHostKeyOption(host))
 	result.HostKey = dialResult.HostKey
 	result.HostKeyVerdict = dialResult.HostKeyVerdict
 	result.Duration = dialResult.Duration
@@ -286,6 +304,46 @@ type HostKeyProbe struct {
 	Trusted []sshclient.HostKeyInfo
 }
 
+// ProbeHostKeyFor 在写库之前探测一个尚未保存的执行节点配置。
+//
+// 该入口供「新增节点时勾选信任该机器」使用：节点还没有记录，无法按 ID 探测，
+// 因此这里直接用给定的连接目标做一次不认证的握手。它同样执行主机密钥校验：
+// known_hosts 判定为吊销时返回错误，其余结论（含不一致）通过返回值交给调用方判断，
+// 不存在跳过校验的分支。
+func (s *SSHService) ProbeHostKeyFor(
+	ctx context.Context,
+	host domain.ExecutionHost,
+) (sshclient.HostKeyInfo, sshclient.HostKeyVerdict, error) {
+	endpoint, _, err := endpointFor(host)
+	if err != nil {
+		return sshclient.HostKeyInfo{}, "", fmt.Errorf("探测主机密钥失败: %w", err)
+	}
+	info, probeErr := s.dialer.ProbeHostKey(ctx, endpoint)
+	if probeErr != nil {
+		switch sshclient.ErrorCodeOf(probeErr) {
+		case sshclient.CodeHostKeyUnknown,
+			sshclient.CodeHostKeyMismatch,
+			sshclient.CodeHostKeyRevoked:
+		default:
+			return info, "", fmt.Errorf("探测主机密钥失败: %w", probeErr)
+		}
+		if info.Fingerprint == "" {
+			return info, "", fmt.Errorf("探测主机密钥失败: %w", probeErr)
+		}
+	}
+	check, checkErr := sshclient.CheckHostKey(
+		s.hostKeys,
+		sshclient.TrustedHostKey{},
+		endpoint.Host,
+		endpoint.Port,
+		info.PublicKey(),
+	)
+	if checkErr != nil {
+		return info, check.Verdict, fmt.Errorf("探测主机密钥失败: %w", checkErr)
+	}
+	return info, check.Verdict, nil
+}
+
 // ProbeHostKey 探测远程主机的主机密钥与当前信任状态。
 //
 // 该操作只完成 SSH 握手并取得主机密钥，不执行身份认证，
@@ -299,6 +357,8 @@ func (s *SSHService) ProbeHostKey(ctx context.Context, id string) (HostKeyProbe,
 	if err != nil {
 		return HostKeyProbe{}, fmt.Errorf("探测主机密钥失败: %w", err)
 	}
+	// 探测本身不传信任来源：它要如实取得服务端当前提供的密钥，判定在下面按节点的
+	// 信任记录与 known_hosts 统一计算。
 	info, probeErr := s.dialer.ProbeHostKey(ctx, endpoint)
 	// 主机密钥未知或不一致时握手会被拒绝，但此时已经取得服务端实际密钥；
 	// 这正是需要向用户展示指纹并请求确认的场景，因此不能直接返回错误。
@@ -321,7 +381,15 @@ func (s *SSHService) ProbeHostKey(ctx context.Context, id string) (HostKeyProbe,
 			)
 		}
 	}
-	check, checkErr := s.hostKeys.Check(endpoint.Host, endpoint.Port, info.PublicKey())
+	// 判定按节点自己的信任记录与 known_hosts 统一计算：节点已信任的指纹优先，
+	// 没有信任记录时退回 known_hosts。
+	check, checkErr := sshclient.CheckHostKey(
+		s.hostKeys,
+		trustedHostKey(host),
+		endpoint.Host,
+		endpoint.Port,
+		info.PublicKey(),
+	)
 	probe := HostKeyProbe{
 		Host:    host,
 		Info:    info,
@@ -339,8 +407,11 @@ func (s *SSHService) ProbeHostKey(ctx context.Context, id string) (HostKeyProbe,
 // 该方法会重新探测服务端主机密钥，只有指纹与用户确认的指纹一致时才写入节点记录，
 // 避免信任一个与用户核验结果不同的密钥。
 //
-// 它只写数据库，不写 known_hosts：known_hosts 全程只读，信任新主机必须由用户用
-// OpenSSH 把已核验的密钥追加进 known_hosts，AgentFlow 不会代为写入。
+// 已信任过的主机密钥可以覆盖：服务端密钥合法更换后，用户核验新指纹并再次确认信任即替换
+// 节点记录，不需要删除重建节点。覆盖不会绕过核验——用户给出的指纹必须与服务端当前
+// 提供的指纹一致；known_hosts 中被标记吊销（@revoked）的密钥仍然拒绝。
+//
+// 它只写数据库，不写 known_hosts：known_hosts 全程只读。
 func (s *SSHService) TrustHostKey(
 	ctx context.Context,
 	id string,
@@ -434,7 +505,7 @@ func (s *SSHService) Connect(
 	if err != nil {
 		return nil, fmt.Errorf("连接执行节点失败: %w", err)
 	}
-	dialResult, dialErr := s.dialer.Dial(ctx, endpoint, authConfig)
+	dialResult, dialErr := s.dialer.Dial(ctx, endpoint, authConfig, trustedHostKeyOption(host))
 	if dialErr != nil {
 		s.recordResult(ctx, host, domain.ConnectStatusFailed, sshclient.ErrorCodeOf(dialErr).String())
 		return nil, fmt.Errorf("连接执行节点失败: %w", dialErr)

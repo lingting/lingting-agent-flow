@@ -20,10 +20,18 @@ type HostFormValues = {
   private_key_path: string;
   enabled?: boolean;
   default?: boolean;
+  /** 仅新增时生效：显式信任该机器的主机密钥 */
+  trust_host_key?: boolean;
 };
 
 /** 默认端口，与 Go 端 domain.DefaultSSHPort 一致 */
 const DEFAULT_PORT = 22;
+
+/** 「信任该机器」的说明：勾选只改变信任来源，不关闭主机密钥校验 */
+const TRUST_HOST_KEY_HINT =
+  "勾选后服务端会先与目标机器完成一次 SSH 握手，把主机密钥记录到该节点：" +
+  "协商通过即可建立连接，不要求 known_hosts 中已有该主机。" +
+  "该记录成为此节点的唯一判定依据，主机密钥变化时连接会被拒绝。";
 
 /**
  * 把表单值转换为新增请求体，省略空字段。
@@ -43,6 +51,7 @@ export function toCreateHostRequest(values: HostFormValues): CreateHostRequest {
     private_key_path: values.private_key_path.trim(),
     username: values.username.trim(),
     workspace_root: values.workspace_root?.trim() ?? "",
+    trust_host_key: values.trust_host_key ?? false,
   };
 }
 
@@ -108,6 +117,7 @@ export function HostFormModal({
       name: host?.name ?? "",
       port: host?.port ?? DEFAULT_PORT,
       private_key_path: host?.private_key_path ?? "",
+      trust_host_key: false,
       username: host?.username ?? "",
       workspace_root: host?.workspace_root ?? "",
     }),
@@ -188,6 +198,16 @@ export function HostFormModal({
         </Form.Item>
         {host && (
           <Form.Item label="启用" name="enabled" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        )}
+        {!host && (
+          <Form.Item
+            extra={TRUST_HOST_KEY_HINT}
+            label="信任该机器"
+            name="trust_host_key"
+            valuePropName="checked"
+          >
             <Switch />
           </Form.Item>
         )}

@@ -67,8 +67,10 @@ func newHostTestCommand(a *app.App) *cobra.Command {
 // newHostTrustCommand 构建 host trust 子命令。
 //
 // 未知主机密钥必须先由用户核验指纹，再显式确认信任；
-// 该命令不会在未核验指纹的情况下记录信任。记录只写执行节点，不写 known_hosts：
-// AgentFlow 全程只读 known_hosts，信任新主机需要用户用 OpenSSH 追加已核验的密钥。
+// 该命令不会在未核验指纹的情况下记录信任。记录只写执行节点，不写 known_hosts。
+//
+// 已信任过的主机密钥可以覆盖：服务端密钥合法更换后，用户核验新指纹并再次确认信任即
+// 替换节点记录。known_hosts 中被标记吊销（@revoked）的密钥仍然拒绝。
 func newHostTrustCommand(a *app.App) *cobra.Command {
 	var fingerprint string
 	var assumeYes bool
@@ -78,8 +80,9 @@ func newHostTrustCommand(a *app.App) *cobra.Command {
 		Long: "先探测服务端主机密钥并展示算法与 SHA-256 指纹，再按用户确认把指纹记录到执行节点。\n" +
 			"必须用 --fingerprint 提供用户已经核验过的指纹，否则拒绝记录；\n" +
 			"非交互执行还必须显式给出 --yes。\n" +
-			"AgentFlow 只读 known_hosts，不写任何信任文件：确认指纹后请按提示用 OpenSSH\n" +
-			"把服务端密钥追加进 known_hosts，之后的连接才能通过主机密钥校验。",
+			"记录后该指纹就是此节点的主机密钥判定依据，不需要再往 known_hosts 追加条目。\n" +
+			"已信任的节点合法更换密钥时，核验新指纹后再次执行本命令即可覆盖节点记录；\n" +
+			"known_hosts 中被标记吊销（@revoked）的密钥仍然拒绝。",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withSSHService(cmd.Context(), a, hostConfigPath(cmd), func(
@@ -111,7 +114,7 @@ func newHostTrustCommand(a *app.App) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return printKnownHostsAppendHint(a, host)
+				return printTrustFollowUp(a, host)
 			})
 		},
 	}
@@ -125,41 +128,34 @@ func newHostTrustCommand(a *app.App) *cobra.Command {
 	return command
 }
 
-// printKnownHostsAppendHint 输出把服务端密钥追加进 known_hosts 的命令提示。
+// printTrustFollowUp 输出记录信任之后的后续说明。
 //
-// AgentFlow 不写 known_hosts，因此这里只给出由用户自己执行的命令；
-// 命令只拼接主机与端口，不包含任何凭据。
-func printKnownHostsAppendHint(a *app.App, host domain.ExecutionHost) error {
+// 节点记录中的指纹已成为该节点的主机密钥判定依据，known_hosts 对该节点不再生效，
+// 因此不需要再追加 known_hosts 条目；这里只说明后续验证方式。
+func printTrustFollowUp(a *app.App, host domain.ExecutionHost) error {
 	_, err := fmt.Fprintf(
 		a.Stdout(),
-		"下一步: 用 OpenSSH 把服务端密钥写入只读 known_hosts（AgentFlow 不会代为写入）：\n"+
-			"  ssh-keyscan -p %d %s >> ~/.ssh/known_hosts\n",
-		host.Port,
-		host.Host,
+		"此后该节点的连接只认可这条主机密钥记录，known_hosts 不参与判定；\n"+
+			"AgentFlow 未写入任何 known_hosts 文件。可执行 host test %s 验证连接。\n",
+		host.ID,
 	)
 	return err
 }
 
 // requireTrustConfirmation 校验用户是否已经完成核验与确认。
 //
-// 返回 nil 表示可以记录指纹；已受信任时通过错误短路命令，避免重复记录。
+// 返回 nil 表示可以记录指纹：用户给出的指纹必须与服务端当前指纹一致。被吊销的密钥
+// 无条件拒绝；已信任记录与新指纹不同时允许继续，由调用方覆盖节点记录。
 func requireTrustConfirmation(
 	probe app.HostKeyProbe,
 	fingerprint string,
 	assumeYes bool,
 ) error {
-	switch probe.Verdict {
-	case sshclient.VerdictTrusted:
-		return fmt.Errorf("该主机密钥已在 known_hosts 信任记录中，无需重复记录")
-	case sshclient.VerdictMismatch:
-		return fmt.Errorf(
-			"主机密钥与已信任记录不一致，已拒绝信任；如确认服务端密钥已合法更换，"+
-				"请先从 known_hosts 清理旧条目: %s",
-			probe.Host.ID,
-		)
-	case sshclient.VerdictRevoked:
+	if probe.Verdict == sshclient.VerdictRevoked {
 		return fmt.Errorf("主机密钥已被标记为吊销，已拒绝信任: %s", probe.Info.Fingerprint)
 	}
+	// 已信任记录与当前指纹不一致时不再一律拒绝：用户核验新指纹后即可覆盖节点记录。
+	// known_hosts 中被吊销的密钥已在上方无条件拒绝。
 	expected := strings.TrimSpace(fingerprint)
 	if expected == "" {
 		return fmt.Errorf(

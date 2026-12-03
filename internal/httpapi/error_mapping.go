@@ -113,6 +113,7 @@ func NewErrorTable() *apikit.ErrorTable {
 		// 412 precondition_failed：执行所需的前置条件尚未满足。
 		{Err: app.ErrCodeInitPrerequisite, Status: http.StatusPreconditionFailed, Code: apikit.CodePreconditionFailed},
 		{Err: app.ErrHostValidationUnavailable, Status: http.StatusPreconditionFailed, Code: apikit.CodePreconditionFailed},
+		{Err: app.ErrHostKeyUntrusted, Status: http.StatusPreconditionFailed, Code: apikit.CodePreconditionFailed},
 		{
 			Err:    app.ErrPlanningRuntimePrerequisite,
 			Status: http.StatusPreconditionFailed,

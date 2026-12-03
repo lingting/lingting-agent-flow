@@ -998,6 +998,11 @@ func (s *Server) hostService() (*app.ExecutionHostService, error) {
 	if err != nil {
 		return nil, fmt.Errorf("初始化执行节点服务失败: %w", err)
 	}
+	// SSH 服务负责新增节点时确认主机密钥；缺失时勾选信任会明确失败，
+	// 其余管理能力不受影响。
+	if s.ssh != nil {
+		hosts.WithSSH(s.ssh)
+	}
 	s.hosts = hosts
 	return hosts, nil
 }

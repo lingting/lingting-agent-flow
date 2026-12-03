@@ -33,6 +33,40 @@ type DialOptions struct {
 	ClientVersion string
 }
 
+// DialOption 是单次连接的主机密钥信任来源。
+//
+// 它只改变信任来源，不改变校验动作：无论是否给出已信任记录，握手都会校验主机密钥。
+type DialOption func(*dialSettings)
+
+// dialSettings 是一次连接使用的信任来源。
+type dialSettings struct {
+	trusted TrustedHostKey
+}
+
+// WithTrustedHostKey 指定本次连接使用执行节点记录中已信任的主机密钥。
+//
+// 给出后该指纹是该节点的唯一判定依据，known_hosts 不参与；未给出（或指纹为空）时
+// 退回 known_hosts 判定。
+func WithTrustedHostKey(algorithm, fingerprint string) DialOption {
+	return func(settings *dialSettings) {
+		settings.trusted = TrustedHostKey{
+			Algorithm:   algorithm,
+			Fingerprint: fingerprint,
+		}
+	}
+}
+
+// applyDialOptions 汇总单次连接的信任来源。
+func applyDialOptions(options []DialOption) dialSettings {
+	var settings dialSettings
+	for _, option := range options {
+		if option != nil {
+			option(&settings)
+		}
+	}
+	return settings
+}
+
 // Dialer 建立经过主机密钥验证与身份认证的 SSH 连接。
 //
 // Dialer 不持有连接状态，可以并发使用；每次 Dial 都会重新校验主机密钥。
@@ -89,8 +123,10 @@ func (d *Dialer) Dial(
 	ctx context.Context,
 	endpoint Endpoint,
 	config AuthConfig,
+	options ...DialOption,
 ) (DialResult, error) {
 	started := time.Now()
+	settings := applyDialOptions(options)
 	if err := validateEndpoint(endpoint); err != nil {
 		return DialResult{Duration: time.Since(started)}, newConnectError(
 			CodeInvalidConfig,
@@ -128,14 +164,14 @@ func (d *Dialer) Dial(
 
 	dialCtx, cancel := context.WithTimeout(ctx, d.connectTimeout)
 	defer cancel()
-	return d.dialWithHostKeyTypes(dialCtx, endpoint, auth.methods, started)
+	return d.dialWithHostKeyTypes(dialCtx, endpoint, auth.methods, settings.trusted, started)
 }
 
-// dialWithHostKeyTypes 按 known_hosts 记录的主机密钥类型依次尝试握手与认证。
+// dialWithHostKeyTypes 按已记录的主机密钥类型依次尝试握手与认证。
 //
-// 服务端可能同时提供多种主机密钥（例如 ed25519 与 ECDSA），而 known_hosts 里可能
-// 记录了其中若干种。这里按记录顺序逐个尝试：每次只用一种算法握手，校验通过并完成
-// 认证即返回；某个类型校验失败（未知、已变化、服务端不支持）则换下一个类型。
+// 服务端可能同时提供多种主机密钥（例如 ed25519 与 ECDSA），而 known_hosts 或执行节点
+// 的信任记录里可能记录了其中若干种。这里按记录顺序逐个尝试：每次只用一种算法握手，
+// 校验通过并完成认证即返回；某个类型校验失败（未知、已变化、服务端不支持）则换下一个类型。
 // 没有任何记录时交给 ssh 库使用自身默认的算法协商顺序。
 //
 // 每次尝试都会新建 TCP 连接：SSH 握手一旦被拒绝，该连接上无法重新协商主机密钥类型。
@@ -143,16 +179,22 @@ func (d *Dialer) dialWithHostKeyTypes(
 	ctx context.Context,
 	endpoint Endpoint,
 	methods []ssh.AuthMethod,
+	trusted TrustedHostKey,
 	started time.Time,
 ) (DialResult, error) {
+	// 节点已信任的指纹是唯一来源：此时按该记录的算法握手即可，known_hosts 中的类型
+	// 顺序不再参与（它对该节点不生效）。
 	recorded := recordedHostKeyTypes(d.hostKeys, endpoint.Host, endpoint.Port)
+	if !trusted.IsZero() && strings.TrimSpace(trusted.Algorithm) != "" {
+		recorded = []string{strings.TrimSpace(trusted.Algorithm)}
+	}
 	attempts := hostKeyTypeAttempts(recorded)
 
 	var firstFailure *ConnectError
 	var lastResult DialResult
 	var lastErr error
 	for _, algorithm := range attempts {
-		result, err := d.dialOnce(ctx, endpoint, methods, algorithm, started)
+		result, err := d.dialOnce(ctx, endpoint, methods, algorithm, trusted, started)
 		if err == nil {
 			return result, nil
 		}
@@ -194,13 +236,19 @@ func (d *Dialer) dialOnce(
 	endpoint Endpoint,
 	methods []ssh.AuthMethod,
 	algorithm string,
+	trusted TrustedHostKey,
 	started time.Time,
 ) (DialResult, error) {
 	conn, err := d.dialTCP(ctx, endpoint)
 	if err != nil {
 		return DialResult{Duration: time.Since(started)}, d.tcpError(ctx, endpoint, err)
 	}
-	handshake := &hostKeyHandshake{store: d.hostKeys, host: endpoint.Host, port: endpoint.Port}
+	handshake := &hostKeyHandshake{
+		store:   d.hostKeys,
+		trusted: trusted,
+		host:    endpoint.Host,
+		port:    endpoint.Port,
+	}
 	clientConfig := &ssh.ClientConfig{
 		User:            endpoint.Username,
 		Auth:            methods,
@@ -263,10 +311,17 @@ func (d *Dialer) dialTCP(ctx context.Context, endpoint Endpoint) (net.Conn, erro
 //
 // 该方法用于在用户确认信任之前展示指纹；它同样不允许跳过主机密钥校验，
 // 校验结论通过返回的 *ConnectError 表达，调用方据此决定是否请求用户确认。
+// 不传信任来源时判定完全交给 known_hosts，这正是首次信任前需要的"服务端现在提供
+// 什么密钥"的如实答案；传了信任来源时按该来源判定。
 //
 // 与 Dial 一致按 known_hosts 记录的主机密钥类型逐个尝试：记录中有多个类型时，
 // 只要其中任意一个能取得并校验通过，就返回该类型；全部失败时返回第一个可展示的结论。
-func (d *Dialer) ProbeHostKey(ctx context.Context, endpoint Endpoint) (HostKeyInfo, error) {
+func (d *Dialer) ProbeHostKey(
+	ctx context.Context,
+	endpoint Endpoint,
+	options ...DialOption,
+) (HostKeyInfo, error) {
+	settings := applyDialOptions(options)
 	if err := validateEndpoint(endpoint); err != nil {
 		return HostKeyInfo{}, newConnectError(CodeInvalidConfig, endpoint.Address(), err.Error(), err)
 	}
@@ -276,12 +331,16 @@ func (d *Dialer) ProbeHostKey(ctx context.Context, endpoint Endpoint) (HostKeyIn
 	probeCtx, cancel := context.WithTimeout(ctx, d.connectTimeout)
 	defer cancel()
 
-	attempts := hostKeyTypeAttempts(recordedHostKeyTypes(d.hostKeys, endpoint.Host, endpoint.Port))
+	recorded := recordedHostKeyTypes(d.hostKeys, endpoint.Host, endpoint.Port)
+	if !settings.trusted.IsZero() && strings.TrimSpace(settings.trusted.Algorithm) != "" {
+		recorded = []string{strings.TrimSpace(settings.trusted.Algorithm)}
+	}
+	attempts := hostKeyTypeAttempts(recorded)
 	var firstPresented HostKeyInfo
 	var firstFailure *ConnectError
 	var lastErr error
 	for _, algorithm := range attempts {
-		info, failure, err := d.probeOnce(probeCtx, endpoint, algorithm)
+		info, failure, err := d.probeOnce(probeCtx, endpoint, algorithm, settings.trusted)
 		if failure == nil && err == nil {
 			return info, nil
 		}
@@ -314,12 +373,18 @@ func (d *Dialer) probeOnce(
 	ctx context.Context,
 	endpoint Endpoint,
 	algorithm string,
+	trusted TrustedHostKey,
 ) (HostKeyInfo, *ConnectError, error) {
 	conn, err := d.dialTCP(ctx, endpoint)
 	if err != nil {
 		return HostKeyInfo{}, nil, d.tcpError(ctx, endpoint, err)
 	}
-	handshake := &hostKeyHandshake{store: d.hostKeys, host: endpoint.Host, port: endpoint.Port}
+	handshake := &hostKeyHandshake{
+		store:   d.hostKeys,
+		trusted: trusted,
+		host:    endpoint.Host,
+		port:    endpoint.Port,
+	}
 	// 只要求握手成功：认证阶段使用空的认证方式列表，握手完成后立即关闭连接。
 	clientConfig := &ssh.ClientConfig{
 		User:            endpoint.Username,
@@ -511,7 +576,9 @@ func (e Endpoint) Address() string {
 // 它记录服务端提供的主机密钥与校验结论，使 Dial 在握手失败时仍然可以
 // 向调用方报告指纹与拒绝原因。
 type hostKeyHandshake struct {
-	store     HostKeyStore
+	store HostKeyStore
+	// trusted 是执行节点记录中已信任的主机密钥；非空时它是唯一判定来源。
+	trusted   TrustedHostKey
 	host      string
 	port      int
 	presented HostKeyInfo
@@ -521,7 +588,7 @@ type hostKeyHandshake struct {
 
 // callback 实现 ssh.HostKeyCallback。
 func (h *hostKeyHandshake) callback(_ string, _ net.Addr, key ssh.PublicKey) error {
-	check, err := h.store.Check(h.host, h.port, key)
+	check, err := CheckHostKey(h.store, h.trusted, h.host, h.port, key)
 	h.presented = check.Presented
 	h.verdict = check.Verdict
 	if err != nil {

@@ -57,6 +57,9 @@ func newHostAddCommand(a *app.App) *cobra.Command {
 			"SSH 登录用户的 Home。未指定 --port 时使用 22，未指定 --workspace 时使用\n" +
 			domain.DefaultWorkspaceRoot + "。\n" +
 			"认证方式只支持 private_key，必须同时给出 --key，且私钥必须是无口令私钥。\n" +
+			"给出 --trust 时先做一次不认证的 SSH 握手，把服务端主机密钥记录到该节点：\n" +
+			"协商通过即可建立连接，不要求 known_hosts 已有该主机；握手失败或 known_hosts\n" +
+			"判定为不一致、吊销时创建失败。未给出 --trust 时行为不变，只读 known_hosts 校验。\n" +
 			"新建节点的校验状态为 checking，由后台服务异步完成环境预检。",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,13 +74,15 @@ func newHostAddCommand(a *app.App) *cobra.Command {
 			}
 			_, err = fmt.Fprintf(
 				a.Stdout(),
-				"执行节点已创建: %s\n名称: %s\n地址: %s\n用户名: %s\n工作空间: %s\n默认节点: %s\n",
+				"执行节点已创建: %s\n名称: %s\n地址: %s\n用户名: %s\n工作空间: %s\n"+
+					"默认节点: %s\n主机密钥: %s\n",
 				host.ID,
 				host.Name,
 				host.Address(),
 				host.Username,
 				host.WorkspaceRoot,
 				flagMark(host.IsDefault),
+				hostKeySummary(host),
 			)
 			return err
 		},
@@ -117,6 +122,12 @@ func newHostAddCommand(a *app.App) *cobra.Command {
 		return nil
 	}
 	command.Flags().BoolVar(&request.Default, "default", false, "同时设为默认执行节点")
+	command.Flags().BoolVar(
+		&request.TrustHostKey,
+		"trust",
+		false,
+		"显式信任该机器：握手成功即记录主机密钥，不要求 known_hosts 已有该主机",
+	)
 	for _, name := range []string{"host", "user"} {
 		if err := command.MarkFlagRequired(name); err != nil {
 			panic(fmt.Sprintf("cli: 标记必需参数失败: %v", err))
@@ -489,5 +500,22 @@ func withHostService[T any](
 	if err != nil {
 		return zero, err
 	}
+	// 新增节点勾选信任需要一次不认证的握手来取得主机密钥，因此这里接入 SSH 服务；
+	// 该服务只读 known_hosts，不建立长期连接。
+	sshService, err := app.NewSSHService(store, a.Logger(), sshOptionsFrom(cfg))
+	if err != nil {
+		return zero, err
+	}
+	service.WithSSH(sshService)
 	return run(ctx, service)
+}
+
+// hostKeySummary 把节点的信任记录格式化为可核验文本。
+//
+// 没有信任记录时明确说明该节点依赖 known_hosts，避免用户误以为已经信任了主机密钥。
+func hostKeySummary(host domain.ExecutionHost) string {
+	if host.HostKeyFingerprint == "" {
+		return "未记录（连接时只读 known_hosts 校验）"
+	}
+	return host.HostKeyAlgorithm + " " + host.HostKeyFingerprint
 }
