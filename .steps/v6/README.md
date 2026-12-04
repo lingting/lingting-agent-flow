@@ -35,7 +35,6 @@
 | [`AGENTS.md`](../../AGENTS.md) | 代码约定、数据库约束规范、硬性红线、文档同步规则、路线图文档约束 |
 | [`docs/ssh-hosts.md`](../../docs/ssh-hosts.md) | SSH 连接层、主机密钥校验、执行节点预检、远程工作空间 |
 | [`docs/architecture.md`](../../docs/architecture.md) | 执行链路边界、状态分层与收口规则 |
-| [`docs/http-api.md`](../../docs/http-api.md) | 接口路径、请求边界与错误语义 |
 | [`docs/cli.md`](../../docs/cli.md) | CLI 命令索引与实现边界 |
 | [`docs/frontend.md`](../../docs/frontend.md) | 前端工程约束、请求分发、单文件构建 |
 | [`docs/development.md`](../../docs/development.md) | 本地环境、常用命令、改动流程 |

@@ -18,7 +18,6 @@ var (
 	_ = register("signature-carries-query-fields", runSignatureCarriesQueryFields)
 	_ = register("signature-distinguishes-optional-body", runSignatureDistinguishesOptionalBody)
 	_ = register("signature-rejects-bodyless-routes", runSignatureRejectsBodylessRoutes)
-	_ = register("signature-carries-no-cookie-params", runSignatureCarriesNoCookieParams)
 
 	// 响应语义：七种标记类型各自的状态、流式响应的帧载荷、204 无载荷。
 	_ = register("response-statuses-match-markers", runResponseStatusesMatchMarkers)

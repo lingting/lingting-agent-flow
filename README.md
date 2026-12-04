@@ -28,7 +28,6 @@ AgentFlow 是一个本地优先的 AI 编码工作流编排器，使用 Go 实�
 | [docs/development.md](docs/development.md) | 本地环境、常用命令、改动流程与提交约定 |
 | [docs/testing.md](docs/testing.md) | 测试授权、唯一执行入口、并发与资源、零残留核验与结果报告 |
 | [docs/ssh-hosts.md](docs/ssh-hosts.md) | SSH 连接层、执行节点环境预检与远程工作空间 |
-| [docs/http-api.md](docs/http-api.md) | HTTP 接口路径、请求边界与错误语义 |
 | [docs/cli.md](docs/cli.md) | CLI 命令索引与边界 |
 | [docs/frontend.md](docs/frontend.md) | 前端工程约束、Web 交付与请求分发 |
 | [docs/docker-compatibility.md](docs/docker-compatibility.md) | Docker 版本基线、命令清单与容器管理约束 |

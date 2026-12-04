@@ -74,7 +74,32 @@ func (b *builder) extractErrorCodes() ([]apikit.ErrorCode, []diagnostic) {
 		}
 		return codes[left].Name < codes[right].Name
 	})
+	problems = append(problems, checkErrorCodeProperties(codes)...)
 	return codes, problems
+}
+
+// checkErrorCodeProperties 校验错误代码在 TypeScript 侧的属性名唯一。
+//
+// 属性名由常量名去掉 Code 前缀后转小驼峰得到：CodeFooBar 与 CodeFoobar 都会得到 fooBar，
+// 对象字面量里后写覆盖前写，声明的常量会静默丢失一个。折叠是生成期就能判定的静态事实，
+// 因此在这里直接让生成失败，而不是留到前端才发现少了一个错误码。
+func checkErrorCodeProperties(codes []apikit.ErrorCode) []diagnostic {
+	problems := make([]diagnostic, 0)
+	owner := make(map[string]string, len(codes))
+	for _, code := range codes {
+		property := errorCodeProperty(code.Name)
+		if previous, ok := owner[property]; ok {
+			problems = append(problems, diagnostic{
+				file:   markerPackage,
+				line:   1,
+				rule:   "错误代码属性名重复",
+				detail: previous + " 与 " + code.Name + " 都映射为 TypeScript 属性 " + property + "，生成结果会覆盖其中一个",
+			})
+			continue
+		}
+		owner[property] = code.Name
+	}
+	return problems
 }
 
 // markerTypes 返回 apikit 包的类型信息。

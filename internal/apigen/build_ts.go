@@ -113,7 +113,28 @@ func (b *tsBuilder) renderErrorCodes() string {
 	buffer.WriteString(" * 把 code 收窄成封闭联合会让未知错误码变成类型错误。\n")
 	buffer.WriteString(" */\n")
 	buffer.WriteString("export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES];\n")
+	b.problems = append(b.problems, missingErrorCodes(b.api.Codes, buffer.String())...)
 	return buffer.String()
+}
+
+// missingErrorCodes 核对渲染结果里出现了每个已声明的错误代码。
+//
+// 生成期已有属性名唯一校验（checkErrorCodeProperties），这里再按产物实际内容回读一次：
+// 任何「声明了却没能写进 SDK」的情况都必须让生成失败，而不是让前端拿到一份残缺的错误码表。
+func missingErrorCodes(codes []apikit.ErrorCode, rendered string) []diagnostic {
+	problems := make([]diagnostic, 0)
+	for _, code := range codes {
+		if strings.Contains(rendered, fmt.Sprintf("%q", code.Value)) {
+			continue
+		}
+		problems = append(problems, diagnostic{
+			file:   codesFileName,
+			line:   1,
+			rule:   "错误代码未进入 SDK",
+			detail: code.Name + "（" + code.Value + "）已声明但没有出现在生成产物里",
+		})
+	}
+	return problems
 }
 
 // errorCodeProperty 把 Go 常量名转成 TS 属性名：去掉 Code 前缀后转小驼峰。

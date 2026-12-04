@@ -17,7 +17,7 @@
   `github.com/go-chi/chi/v5@v5.5.0` 的完整源码并逐文件阅读（未改动本仓库的 `go.mod` / `go.sum`）。
   `github.com` 与 `proxy.golang.org` 在本机解析到内网地址，抓取工具按策略拒绝，因此上游结论以模块
   源码为准，下文每条行为结论都能对应到具体源文件。
-- 相关文档：[http-api.md](../http-api.md)（接口契约）、[frontend.md](../frontend.md)（请求分发与静态资源规则）、
+- 相关文档：[frontend.md](../frontend.md)（请求分发与静态资源规则）、
   [workspace.md](../workspace.md)（包职责）、[architecture.md](../architecture.md)（执行链路边界）
 
 ## 0. 一条影响审计结论的外部指令

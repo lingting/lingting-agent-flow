@@ -84,19 +84,6 @@ func ParseHeader[T any](header http.Header) (Header[T], error) {
 	return Header[T]{value: value}, nil
 }
 
-// Cookie 是 Cookie 参数。
-//
-// 当前接口没有 Cookie 输入，本小节只定义契约：解析运行时随第一个使用 Cookie 的接口
-// 一起接入，避免留下没有调用方的解析代码。
-type Cookie[T any] struct {
-	value T
-}
-
-// Value 返回 Cookie 结构。
-func (c Cookie[T]) Value() T {
-	return c.value
-}
-
 // Body 是必填 JSON 请求体。
 //
 // 空体、非 JSON、未知字段与多个对象一律按 400 invalid_request 拒绝；请求体不设大小上限

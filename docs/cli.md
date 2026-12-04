@@ -1,7 +1,8 @@
 # CLI 参考
 
-本文件是 `agentflow` 命令的索引与边界说明。接口契约见 [http-api.md](http-api.md)，SSH 与执行节点的
-认证语义见 [ssh-hosts.md](ssh-hosts.md)，Docker 基线见 [docker-compatibility.md](docker-compatibility.md)。
+本文件是 `agentflow` 命令的索引与边界说明。接口契约以 Go Handler 签名与 `@api` 注释为准，SSH 与执行
+节点的认证语义见 [ssh-hosts.md](ssh-hosts.md)，Docker 基线见
+[docker-compatibility.md](docker-compatibility.md)。
 
 ## 1. 通用约定
 
@@ -68,7 +69,7 @@
 | `task reopen-step <task-id> <step-id>` | 为步骤开启新的执行周期（重置修复预算） |
 
 - `task start` 由服务端依据数据库事实决定从哪个阶段继续：已有受管理且运行中的容器时不会创建第二个
-  容器，计划已持久化时不会重新生成。响应字段与失败语义见 [http-api.md](http-api.md)。
+  容器，计划已持久化时不会重新生成。响应字段与失败语义以对应 Handler 的签名与 `@api` 注释为准。
 - `task plan` 不创建容器、不自动重试、不覆盖已有计划。
 - `task run` 不生成计划：任务没有已持久化的步骤时接口返回状态冲突。
 

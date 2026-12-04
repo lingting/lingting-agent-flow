@@ -14,7 +14,6 @@ var markerParamSources = map[string]apikit.ParamSource{
 	"Body":         apikit.SourceBody,
 	"OptionalBody": apikit.SourceOptionalBody,
 	"Header":       apikit.SourceHeader,
-	"Cookie":       apikit.SourceCookie,
 }
 
 // markerResponseStatuses 是响应标记类型名到状态语义的映射。
@@ -81,13 +80,6 @@ func (b *builder) buildParam(method handlerMethod, variable *types.Var) (apikit.
 			method,
 			"Handler 参数类型",
 			fmt.Sprintf("参数 %s 使用了未知标记类型 %s", variable.Name(), typeName),
-		)}
-	}
-	if source == apikit.SourceCookie {
-		return apikit.Param{}, []diagnostic{b.problem(
-			method,
-			"Handler 参数类型",
-			"Cookie 参数解析尚未接入：当前没有接口使用 Cookie，解析运行时随第一个使用它的接口一起实现",
 		)}
 	}
 	if len(args) != 1 {

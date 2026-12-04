@@ -52,7 +52,7 @@ apikit.API（IR：路由、参数来源、DTO、响应与错误语义、流式�
 | 类型化 Handler | 31 个导出结构体；87 个导出方法与注册次数一一对应，另有 31 个 `Availability()` | `internal/httpapi/*_typed.go`、`handlers.go` |
 | `@api` 声明 | 87 条，只写 `Method` 与 `Path` | `internal/httpapi/*.go` 的 `// @api` |
 | 参数标记 | `Path[T]` 102、`Query[T]` 12、`Body[T]` 14、`OptionalBody[T]` 14 | `packages/sdk-go/apikit/param.go` |
-| 未接入的参数来源 | `Header[T]` / `Cookie[T]` 只有类型契约；`Cookie` 参数会让生成失败 | `internal/apigen/signature.go` |
+| 未接入的参数来源 | `Header[T]` 运行时已接入但无使用者；`Cookie[T]` 只有类型契约，`Cookie` 参数会让生成失败 | `packages/sdk-go/apikit/param.go`、`internal/apigen/signature.go` |
 | 成功响应标记 | `Success` 68、`Created` 7、`Accepted` 6、`NoContent` 3、`Status` 1、`Probe` 1、`EventStream` 1 | `apikit/` |
 | 受限结论错误 | `Failed` / `NotPersisted` / `Concluded` / `InvalidRequest`；`operation_result` 为类型化载荷 | `apikit/errors.go` |
 | 无原始 HTTP 输入 | 包内无 `ResponseWriter`、`*Request`、`r.URL.Query()`、`r.PathValue()` | 全包检索 |
@@ -131,10 +131,10 @@ apikit.API（IR：路由、参数来源、DTO、响应与错误语义、流式�
 - CI：`go-static` 在 `make gen` 后执行 `make gen-check` 与静态检查；`go-inventory`、`cases-unit`、
   `cases-local`、`cases-e2e`、`ui-test`、`ui-gates`、`real-tests` 各自前置 `make gen`；`cases-selfcheck`
   走 `make build`（其前置为 `gen`）。产物不入库，因此不存在"源码已改、生成未更新"的静默状态。
-- `docs/` 已按实现同步：`docs/http-api.md` 的接口清单覆盖全部 87 条方法与路径，并新增概览汇总、任务容器
-  与续跑资格、执行记录只读查询、事件时间线与 SSE、修复周期五块；`docs/frontend.md` 登记
-  `API_ERROR_CODES` / `ApiErrorCode` / `parseEventData` 的职责分工；`docs/workspace.md` 补生成物边界与
-  `error_codes.gen.ts`；`docs/development.md` 补 `gen` / `gen-check` 与"新增接口不写路由表"的流程。
+- `docs/` 已按实现同步：`docs/frontend.md` 登记 `API_ERROR_CODES` / `ApiErrorCode` / `parseEventData` 的职责
+  分工；`docs/workspace.md` 补生成物边界与 `error_codes.gen.ts`；`docs/development.md` 补
+  `gen` / `gen-check` 与"新增接口不写路由表"的流程。（原 `docs/http-api.md` 的接口清单已在 V6 p3 删除，
+  接口契约以 Go Handler 签名与 `@api` 注释为唯一来源。）
 
 ### 2.7 测试与验收
 
@@ -239,7 +239,7 @@ AGENTFLOW_REAL_TESTS_GRANTED=true make test-real   # 真实分组（32 条，需
 | 取舍 | 结论 | 理由 |
 |---|---|---|
 | 生成产物入库 | 不入库 | 不存在"源码已改、生成未更新"的静默状态；门禁改为生成确定性 + `gen-check` |
-| `Header[T]` / `Cookie[T]` | 只有类型契约与生成期校验，运行时解析未接入 | 当前没有接口使用；接入随第一个使用者一起实现，`Cookie` 参数现在会让生成失败 |
+| `Header[T]` / `Cookie[T]` | `Header[T]` 运行时已接入（无使用者）；`Cookie[T]` 只有类型契约与生成期校验 | 当前没有接口使用；`Cookie` 参数会让生成失败，接入随第一个使用者一起实现 |
 | `ApiErrorCode` 类型 | 保留但无调用方 | 它是取值集合的表达；把 `ApiError.code` 收窄会让未知错误码变成类型错误 |
 | 错误码全集 | 从 `apikit` 的 `Code*` 常量提取，不从错误表反推 | 兜底 404 / 405 与 `OutcomeError` 的结论码不经过错误表 |
 | 请求体策略 | 全部由标记类型承载，DSL 只写 Method / Path | 与"签名即契约"一致；代价是大小上限这类横切策略无处表达，因此按 D2 直接移除 |
@@ -257,10 +257,11 @@ AGENTFLOW_REAL_TESTS_GRANTED=true make test-real   # 真实分组（32 条，需
    需要在 GitHub Actions 上确认。
 3. **本机跳过项掩盖平台相关缺陷**：`unit` 的 7 条符号链接用例与 `selfcheck` 的 2 条 Unix 进程树用例
    在本机永远跳过，只在 CI 的 `ubuntu-latest` 上执行。
-4. **`docs/http-api.md` 与 `gen.manifest` 没有自动比对**：接口清单现在与 87 条路由一一对应，但新增或
-   删除路由时文档仍可能落后。闭环需要新增"解析文档表格并与生成清单比对"的门禁能力。
-5. **`tests/unit/apigen` 未覆盖错误码提取方向**：`error_codes.gen.ts` 与 `API_ERROR_CODES` 的生成侧
-   目前只有"错误表里的码必须是已声明常量"这一条断言，缺"声明的常量必须都进入 SDK"的反向用例。
+4. **~~`docs/http-api.md` 与 `gen.manifest` 没有自动比对~~**：V6 p3 已删除 `docs/http-api.md`，接口契约的唯一
+   来源收敛为 Go Handler 签名与 `@api` 注释，不再维护第二份接口清单，因此不需要比对门禁。
+5. **~~`tests/unit/apigen` 未覆盖错误码提取方向~~**：V6 p3 已在生成器内补齐守点——
+   `checkErrorCodeProperties` 拦截 TS 属性名折叠（`CodeFooBar` 与 `CodeFoobar` 都映射为 `fooBar`），
+   `missingErrorCodes` 按产物内容回读「声明的常量必须都进入 SDK」。两项都会让 `make gen` / `gen-check` 失败。
 6. **`.github/scripts/` 仍无契约测试**：解释器调用、参数与退出码只能人工核对（沿用 V3 / V4 的结论）。
 7. **数据库 Schema 审计没有自动化守点**：迁移脚本只能人工核对（见 `AGENTS.md` 的数据库约束规范）。
 

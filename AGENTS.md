@@ -110,7 +110,6 @@
 | 本地环境、常用命令、改动流程、提交与文档约定 | [docs/development.md](docs/development.md) |
 | 测试目录、测试工作空间、真实依赖开关、结果报告 | [docs/testing.md](docs/testing.md) |
 | SSH 连接层、主机密钥、执行节点预检、远程工作空间 | [docs/ssh-hosts.md](docs/ssh-hosts.md) |
-| HTTP 接口路径、请求边界、错误语义 | [docs/http-api.md](docs/http-api.md) |
 | CLI 命令索引与实现边界 | [docs/cli.md](docs/cli.md) |
 | 前端约束、Web 交付、请求分发、单文件构建 | [docs/frontend.md](docs/frontend.md) |
 | Docker 版本基线、命令清单、容器管理 | [docs/docker-compatibility.md](docs/docker-compatibility.md) |

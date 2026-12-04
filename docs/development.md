@@ -5,7 +5,7 @@
 - 目录布局与依赖方向：[workspace.md](workspace.md)
 - 执行链路边界与状态规则：[architecture.md](architecture.md)
 - 代码风格与硬性红线：根目录 `AGENTS.md`
-- CLI 命令：[cli.md](cli.md)；HTTP 接口：[http-api.md](http-api.md)
+- CLI 命令：[cli.md](cli.md)；HTTP 接口以 Go Handler 签名与 `@api` 注释为准
 - 测试规范：[testing.md](testing.md)
 - SSH 与执行节点：[ssh-hosts.md](ssh-hosts.md)；Docker：[docker-compatibility.md](docker-compatibility.md)
 - 前端与单文件交付：[frontend.md](frontend.md)；发布：[release.md](release.md)
@@ -290,8 +290,8 @@ make release                                         # 单文件生产构建：�
 7. 任务结论只能来自持久化状态：不得因 `Launch` 返回 `nil`、接口返回或 Agent 输出就把任务当作完成，
    也不得因执行权到期推断远端任务已停止。
 8. 停止入口只记录意图并调用既有取消入口，不直接改写任务状态；不确定现场保留真实状态。
-9. 项目执行状态与需求进度的接口字段发生变化时，同步更新 `docs/http-api.md` §17 与
-   `.steps/V2-final.md` §2.6。
+9. 项目执行状态与需求进度的接口字段发生变化时，同步更新 `.steps/V2-final.md` §2.6 与前端消费侧的
+   类型引用。
 
 ## 新增角色类型或状态
 

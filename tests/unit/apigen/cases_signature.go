@@ -100,18 +100,6 @@ func runSignatureRejectsBodylessRoutes(t *testrunner.Context) {
 	}
 }
 
-func runSignatureCarriesNoCookieParams(t *testrunner.Context) {
-	api := buildAPI(t)
-	// Cookie 解析尚未接入：任何 Cookie 参数都会让生成失败。这里确认现状确实没有使用者。
-	for _, route := range api.Routes {
-		for _, param := range route.Params {
-			if param.Source == apikit.SourceCookie {
-				t.Fatalf("路由 %s 声明了 Cookie 参数，但解析运行时尚未接入", route.ID)
-			}
-		}
-	}
-}
-
 // bodyParam 返回路由的请求体参数。
 func bodyParam(t *testrunner.Context, route apikit.Route) apikit.Param {
 	t.Helper()

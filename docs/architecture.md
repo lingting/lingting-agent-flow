@@ -2,7 +2,8 @@
 
 本文件描述各条执行链路的边界、状态规则与数据事实，用于判断「某个行为应该由谁负责」以及
 「哪些实现不允许出现」。目录布局、包职责与依赖方向见 [workspace.md](workspace.md)；
-HTTP 接口契约见 [http-api.md](http-api.md)；测试规范见 [testing.md](testing.md)。
+HTTP 接口契约以 Go Handler 签名与 `@api` 注释为唯一来源（见 `internal/httpapi`），测试规范见
+[testing.md](testing.md)。
 
 ## 领域模型边界
 
@@ -169,8 +170,8 @@ HTTP Handler
   结果的 `FinalizationErrors`，接口不得把写入失败报告为成功。
 - 迟到结果不得覆盖已确认的终态：所有终态写入都必须带状态前置条件，冲突时读取数据库真实值。
 - 执行事件（开始、完成、失败、中断）写入任务时间线；事件写入失败只记录日志，不回滚执行状态。
-- `httpapi` 只做协议转换：解析执行参数、把错误类别映射为状态码、序列化结果。接口契约见
-  [http-api.md](http-api.md)。
+- `httpapi` 只做协议转换：解析执行参数、把错误类别映射为状态码、序列化结果。接口契约以 Handler 签名与
+  `@api` 注释为准。
 
 ### 开发步骤顺序执行
 
@@ -281,7 +282,7 @@ HTTP Handler（POST .../attempts/{attemptID}/validate）
   并等待收敛，把记录推进到失败终态，不留 `running` 残留。
 - 检查输出落在数据库目录下的 `validations/` 子目录，属于本机持久化数据，不写入项目目录。
 - 单步骤的开发—验证衔接见"单步骤开发—验证闭环边界"：验证引擎本身只负责执行检查与计算结论，收口
-  决策由 `domain.DecideStepCloseout` 承担。接口契约见 [http-api.md](http-api.md)。
+  决策由 `domain.DecideStepCloseout` 承担。接口契约以 Handler 签名与 `@api` 注释为准。
 
 ## 单步骤开发—验证闭环边界
 
@@ -348,8 +349,8 @@ HTTP Handler（POST /api/v1/tasks/{taskID}/steps/{stepID}/execute-and-validate�
   引擎之后，停止顺序因此反过来：先停止新请求入口，再让下层服务收敛。
 - 同一 Step 同一时刻只允许一条闭环：进程内以步骤为键拒绝重复请求，任务级入口由任务执行协调器
   串行化；重复与并发请求返回 409，不得启动第二个 Pi 进程。
-- 未验证通过不得返回 200：响应必须如实区分开发结论、验证是否发起、验证结论与最终状态。接口契约见
-  [http-api.md](http-api.md)。
+- 未验证通过不得返回 200：响应必须如实区分开发结论、验证是否发起、验证结论与最终状态。接口契约以
+  Handler 签名与 `@api` 注释为准。
 
 ### 执行失败、验证失败与基础设施异常的区别
 
@@ -927,7 +928,7 @@ HTTP Handler / CLI
   `attempt_id` 与本请求一致；容器未登记尝试归属时返回前置条件错误，由环境准备阶段补写。
 - 不新增 `source.GitCredentialProvider`、`codesaver.GitCredentialProvider` 的产品级凭据管理实现；这两个
   接口只是既有空占位，不得作为"待实现能力"的立项依据。
-- 接口契约（请求参数与错误映射）见 [http-api.md](http-api.md)。
+- 接口契约（请求参数与错误映射）以 Handler 签名与 `@api` 注释为准。
 
 ## 工作区边界
 

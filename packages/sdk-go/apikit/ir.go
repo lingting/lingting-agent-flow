@@ -94,8 +94,6 @@ const (
 	SourceOptionalBody ParamSource = "optional_body"
 	// SourceHeader 表示请求头参数。
 	SourceHeader ParamSource = "header"
-	// SourceCookie 表示 Cookie 参数。
-	SourceCookie ParamSource = "cookie"
 )
 
 // RouteResponse 是成功响应语义。
